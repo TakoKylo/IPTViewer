@@ -1,0 +1,227 @@
+# IPTViewer
+
+A Windows desktop app for watching live TV from your IPTV subscription, with a
+TV-style interface you can drive entirely from the keyboard or a remote.
+
+- **Live TV**: groups, a channel list showing what's on now, a live preview, and full screen with a channel banner.
+  Press OK in full screen for a channel list over the picture.
+- **TV Guide**: a programme grid (EPG) for every group, 6 hours back and up to a few days ahead.
+- **Catch-up / start over**: replay past programmes on channels where your provider keeps an archive (Xtream logins).
+  Pause, skip back and forward, or jump back to live.
+- **Reminders**: pick a future programme in the guide and choose *Remind me*. The app asks whether to switch a minute before it starts.
+- **Search**: type to search channel names *and* what's on over the next 30 hours.
+- **Groups**: hide groups you never watch and reorder the rest (Settings → Manage groups, or hold OK on a group).
+- Favorites (with your own order), recently watched, channel-number entry, and previous channel.
+- Picture size (fit / fill / stretch), picture-in-picture, sleep timer, and volume and mute that are remembered.
+  The channel keeps playing in a corner player while you're in Settings.
+- Works with **Xtream Codes** logins (server, username, password) and **M3U** playlists (link or file).
+- **Livestreams**: Twitch channels sit in their own group next to your TV channels, with live chat beside the picture.
+  Twitch's top 100 live channels are listed below your own.
+- **Game stats**: on sports channels, a panel beside the picture with the live score, team and player stats, and play-by-play.
+- **Web**: a built-in browser for sites like YouTube, with an ad blocker, usable with a remote.
+- **Private mode** and **Clear history** for the whole app: watch and browse without leaving a trace.
+- **Jet black or white**: a dark theme (the default), a light theme, or one that follows Windows.
+
+## Install
+
+Run `dist\IPTViewer-Setup-1.4.4.exe`, or use `dist\IPTViewer-Portable-1.4.4.exe`, which runs without installing.
+
+The app isn't code-signed, so Windows SmartScreen may show "Windows protected your PC".
+Click **More info → Run anyway**.
+
+On first launch, enter the details from your IPTV provider.
+
+## Channels that need converting (Dolby audio, MPEG-2)
+
+The built-in player can't decode some formats, most often Dolby AC-3/E-AC-3 audio and older MPEG-2 video.
+IPTViewer converts those channels on the fly with **ffmpeg**, using a copy already on your PC:
+
+```powershell
+winget install Gyan.FFmpeg
+```
+
+The app finds ffmpeg on your PATH or in the usual install folders. You can also set its location in
+**Settings → Playback → Compatibility mode**. That page shows whether ffmpeg was found.
+
+- **Automatic** (default): a channel is converted only when it fails to play normally. The app remembers which channels needed it.
+- **Always**: convert every channel. Slower to start, and uses more CPU.
+- **Off**: never convert.
+
+You can also turn conversion on or off per channel from the channel options (hold OK).
+Converted channels show a *Converted* tag in the info banner.
+
+## Livestreams (Twitch)
+
+Add Twitch channels in **Settings → Livestreams** (type a name or paste a twitch.tv link).
+They show up in a **Livestreams** group in Live TV and the TV Guide, live channels first, with the stream title, game and viewer count.
+Offline channels stay in the list, dimmed.
+
+- In full screen, **T** shows or hides the chat (read-only; open the channel on twitch.tv to write) and **Q** picks the quality.
+  The quality you pick is remembered.
+- **Sign in with Twitch** (optional) opens Twitch's own login page; IPTViewer never sees your password.
+  Signing in adds the channels you follow, and if you have Twitch Turbo or subscribe to a channel, those streams play without ads.
+- Without Turbo or a subscription you see the same ads as on twitch.tv.
+  Twitch puts them inside the video stream itself, so the ad blocker can't remove them.
+- Twitch support uses the same web endpoints as the twitch.tv site. If Twitch changes them, Twitch channels may stop loading until the app is updated.
+
+Below your own channels, the group lists the **top 100 live channels on Twitch** right now, most-watched first.
+The list updates every couple of minutes.
+
+- Hold OK on one and choose **Add to Livestreams** to keep it in your own list, live or not. Adding it to Favorites adds it to your list too.
+- In **Settings → Livestreams** you can turn the top list off, or show only channels that stream in one language.
+
+## Game stats
+
+When a sports channel is showing a game, press **T** in full screen for a stats panel beside the picture, like the chat on livestreams.
+
+- **Game**: score and clock, score by period, win probability, the leading players and a side-by-side comparison of team stats.
+- **Players**: the box score for each team (line-ups, goals and cards for football / soccer).
+- **Plays**: scoring plays and play-by-play (key events and commentary for football / soccer).
+
+Press **T** again for the next page; after the last page T hides the panel. With a mouse, click the tabs, the ✕, or the
+stats button in the control bar. While the game is live the panel updates every 15 seconds, and the channel banner
+shows the score too.
+
+The game is found from the channel name and the programme that's on now (for example *NFL: Steelers at Jaguars* or
+*Live Premier League: Arsenal v Chelsea*). If the app can't tell which game a channel is showing, T lists the games
+on now and you pick one. With the remote, hold OK → **Game stats** to pick a different game or go back to finding it
+automatically. Channels that aren't showing a game stay full width.
+
+Covered: NFL, NBA, WNBA, NHL, MLB, college football and basketball, and the main football (soccer) leagues and cups:
+Premier League, Championship, FA Cup, LaLiga, Bundesliga, Serie A, Ligue 1, Champions League, Europa League, MLS and more.
+Scores and stats come from ESPN's public scoreboard service, which isn't an official API: if ESPN changes it, game
+stats may stop working until the app is updated.
+
+## Web
+
+The **Web** section (globe icon in the menu) is a browser for sites like YouTube, Twitch and Google.
+Ads and trackers are blocked with the EasyList / EasyPrivacy filter lists (the same lists uBlock Origin uses), updated every week.
+
+- Use the **shield** button to allow ads on a site you want to support. Settings → Web lists those sites and updates the filter lists.
+- With a keyboard or remote, an on-screen pointer moves with the arrows and OK clicks. Clicking a text box lets you type in it; Esc gives the keys back.
+- With a mouse it works like a normal browser.
+- The browser keeps its own cookies and logins, separate from the rest of the app, and pages can't reach your playlists or settings.
+- Sites that need copy protection (Netflix, Disney+, Prime Video and similar) can't play here.
+  Google may refuse to sign you in from an embedded browser; YouTube works without signing in.
+
+## Private mode and history
+
+Turn on **Private mode** from the menu (the hat-and-glasses icon), with **Ctrl+Shift+N**, or in Settings → Privacy.
+A purple *Private* badge shows next to the clock, and on the channel banner in full screen.
+
+While it's on:
+
+- Channels you watch don't go into *Recently watched*, and the app won't reopen them the next time it starts.
+- Web pages open in a separate session that is kept only in memory.
+  Its history, cookies and logins are deleted when you turn private mode off or close the app.
+  Switching private mode on or off closes the open web page.
+- Livestreams play without your Twitch account (so Turbo / subscriber ad-free viewing doesn't apply).
+- Channels opened in VLC aren't added to VLC's recent media list.
+
+Private mode lasts until you switch it off or close the app. To have it on every time, tick **Always start in private mode** in Settings → Privacy.
+
+**Clear history** (Settings → Privacy, or hold OK on *Recently watched*):
+
+- **Clear watch history**: recently watched channels, the last channel and the previous channel.
+- **Clear web history**: the open page, back / forward history and cached files. You stay signed in to websites.
+- **Clear everything**: both of the above, plus website cookies and logins.
+
+Favorites, bookmarks, reminders, livestream channels and settings are always kept.
+
+## Appearance
+
+Pick a theme in **Settings → Appearance**:
+
+- **Dark**: jet black (the default).
+- **Light**: white.
+- **Match Windows**: follows the light / dark setting in Windows, and changes when Windows does.
+
+Video, the channel banner and the full-screen controls stay dark in every theme, so they don't glare over the picture.
+Websites in the Web section that have their own dark mode follow the theme too.
+
+The window has no Windows title bar: the app runs right up to the top edge, with the minimize, maximize and close
+buttons at the top right. Drag the top strip of the window to move it, and double-click it to maximize.
+In the Web section the address bar row works the same way. While a channel plays the buttons show only when you
+move the mouse, and in full screen (F11) they're hidden.
+
+Settings has a list of its sections on the left. Click one to jump to it; it also follows along as you scroll or move with the arrow keys.
+
+If a channel is playing when you open Settings, it keeps playing in a small player in the bottom-right corner.
+Click it to go back to Live TV (or the TV Guide, if you came from there). Point at it for two buttons: one pops it
+out into a floating picture-in-picture window, the other stops the channel. If the channel was already in a floating
+window, it stays there. Opening the Web section still stops the channel, as before.
+
+## Remote / keyboard
+
+Press **?** or **F1** in the app for the full list.
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ ← → | Move around |
+| OK / Enter | Play channel · press again for full screen |
+| Hold OK / right-click | Channel options: favorite, catch-up, start over, convert, copy link… |
+| ← / Esc | Back · open the menu |
+| 0–9 | Jump to a channel number |
+| Type letters | Search channels and programmes |
+| [ ] | Change group in the TV Guide |
+| Ctrl+Shift+N | Private mode on / off |
+
+### In full screen
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ | Change channel |
+| OK | Channel list (← for groups) |
+| → or I | What's on · press again for more |
+| Backspace | Previous channel |
+| Space | Pause / resume |
+| R · C | Start over · catch-up list |
+| Z | Picture size |
+| P | Picture-in-picture |
+| S | Sleep timer (15 / 30 / 60 / 90 / 120 min) |
+| M · + · − | Mute · volume |
+| F | Add / remove favorite |
+| G | TV Guide |
+| T | Livestreams: chat on / off · sports: game stats (next page, then off) |
+| Q | Livestreams: quality |
+| Esc | Leave full screen |
+
+**While watching catch-up**: ← → skip 1 minute, PgUp / PgDn skip 10 minutes forward / back, OK pauses, L goes back to live.
+
+Media keys (play/pause, next/previous track) also work, and the mouse shows an on-screen control bar.
+
+### In Web
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ ← → | Move the pointer (scrolls at the top and bottom edges) |
+| OK | Click |
+| PgUp / PgDn | Scroll a screen up / down |
+| Backspace | Previous page |
+| Hold OK | Page options: bookmark, zoom, ad blocker |
+| Esc | Address bar (then ← for the menu) |
+| F6 / Ctrl+L | Type an address |
+
+## Notes
+
+- Your playlists, favorites and settings are stored in `%APPDATA%\IPTViewer`, not in this folder.
+- Errors are logged to `%APPDATA%\IPTViewer\logs\main.log`. A provider dropping a connection no longer shows a crash dialog.
+- Streams go through a small built-in proxy on `127.0.0.1`. It only accepts requests from the app itself.
+- If a channel still won't play, the error screen offers **Open in VLC** (if installed) and **Copy link**.
+- If you sign in with Twitch, its sign-in token is stored in `%APPDATA%\IPTViewer\config.json`. Sign out in Settings → Livestreams to remove it.
+
+## Development
+
+```powershell
+npm install
+npm start              # run the app
+npm run build          # build installer + portable exe into dist/
+npm run icons          # regenerate the app icon
+npm run server         # run only the internal server (debugging) on http://127.0.0.1:8732
+```
+
+Source layout:
+
+- `src/electron-main.js`: the desktop window. `src/web-main.js`: the Web section's browser session, ad blocker and Twitch sign-in.
+- `src/server.js` and `src/lib/`: playlists, guide, catch-up, the stream proxy, ffmpeg conversion (`transcode.js`) and Twitch (`twitch.js`).
+- `src/public/`: the interface.

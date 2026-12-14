@@ -1,0 +1,775 @@
+// Settings: playlists (add / switch / refresh / remove), appearance, playback, livestreams (Twitch), Web, privacy, TV guide, shortcuts.
+// A list of sections on the left follows the scroll position and the keyboard focus; clicking one jumps to it.
+import { h, icon, fmtTime, fmtDay, isTextInput, logoBox, setLogo } from '../util.js';
+import { prefs } from '../prefs.js';
+import { KEYS } from '../keys.js';
+import { api } from '../api.js';
+import * as epg from '../epgcache.js';
+import { viewers, langName, TOP_LANGS } from '../twitch.js';
+import { openMenu } from '../menu.js';
+
+
+function fmtDate(ms) {
+  return new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function settingsView(app) {
+  let root;
+  let inner;
+  let showForm = false;
+  let tab = 'xtream';
+  let epgStatusEl = null;
+  let poll = null;
+  let offTwitch = null;
+  let offPrivate = null;
+  let twSecEl = null;
+  let privateBox = null;
+  let navEl = null;
+  let pinned = null; // section picked in the left list, kept highlighted until the user scrolls or presses a key
+
+  /** A settings section with an entry in the left list. */
+  const sec = (id, label, navIcon, ...kids) => h('section', { 'data-section': id, 'data-nav': label, 'data-icon': navIcon }, ...kids);
+
+  const focusables = () => [...root.querySelectorAll('button:not([disabled]), input:not([disabled]), select')]
+    .filter((el) => el.offsetParent !== null && el.type !== 'file');
+
+  function move(dir) {
+    const list = focusables();
+    if (!list.length) return;
+    const i = list.indexOf(document.activeElement);
+    const next = list[i < 0 ? 0 : Math.max(0, Math.min(list.length - 1, i + dir))];
+    next.focus();
+    next.scrollIntoView({ block: 'nearest' });
+    spy(); // focus events can lag when the window is in the background
+  }
+
+  // ---------------------------------------------------------------- playlists
+
+  function accountLine(s) {
+    const a = s.account;
+    if (!a) return [];
+    const out = [];
+    if (a.expires) {
+      const days = Math.ceil((a.expires - Date.now()) / 86400000);
+      out.push(h('span', { style: days < 7 ? { color: 'var(--warn)' } : null, text: days < 0 ? `Expired ${fmtDate(a.expires)}` : `Expires ${fmtDate(a.expires)}` }));
+    } else out.push(h('span', { text: 'No expiry date' }));
+    if (a.maxConnections) out.push(h('span', { text: `${a.maxConnections} connection${a.maxConnections > 1 ? 's' : ''}` }));
+    if (a.trial) out.push(h('span', { text: 'Trial' }));
+    return out;
+  }
+
+  function sourceCard(s) {
+    const active = s.id === app.source?.id;
+    const type = s.type === 'xtream' ? 'Xtream Codes' : s.file ? 'M3U file' : 'M3U playlist';
+    const busy = (btn, text) => {
+      btn.disabled = true;
+      btn.lastChild.textContent = text;
+    };
+    const refreshBtn = h('button', { class: 'btn small', html: icon('refresh') }, h('span', { text: 'Refresh' }));
+    refreshBtn.addEventListener('click', async () => {
+      busy(refreshBtn, 'Refreshing…');
+      try {
+        await api.refreshSource(s.id);
+        if (active) app.invalidate();
+        await app.reloadState();
+        app.toast(`${s.name} updated`);
+      } catch (err) {
+        app.toast(err.message, { error: true });
+      }
+      render();
+    });
+    const useBtn = !active && h('button', { class: 'btn small primary', text: 'Use this playlist' });
+    if (useBtn) useBtn.addEventListener('click', async () => {
+      busy(useBtn, 'Switching…');
+      await api.saveSettings({ activeSource: s.id });
+      await app.reloadState();
+      app.toast(`Switched to ${s.name}`);
+      app.showView('live', { force: true });
+    });
+    const removeBtn = h('button', { class: 'btn small danger', html: icon('trash') }, h('span', { text: 'Remove' }));
+    removeBtn.addEventListener('click', async () => {
+      const ok = await app.confirm({ title: `Remove "${s.name}"?`, text: 'Its channels, favorites and guide will be removed from this app. Your subscription is not affected.', ok: 'Remove', danger: true });
+      if (!ok) return;
+      await api.removeSource(s.id);
+      await app.reloadState();
+      app.toast('Playlist removed');
+      render();
+    });
+    return h('div', { class: `src-card${active ? ' active' : ''}` },
+      h('div', { class: 'src-icon', html: icon(s.type === 'xtream' ? 'server' : s.file ? 'file' : 'link') }),
+      h('div', { class: 'src-main' },
+        h('div', { class: 'src-name' }, h('span', { class: 'ellipsis', text: s.name }), active ? h('span', { class: 'badge mono', text: 'In use' }) : null),
+        h('div', { class: 'src-meta' }, h('span', { text: type }), h('span', { text: s.host || s.file || '' }), ...accountLine(s))),
+      h('div', { class: 'src-actions', 'data-row': '' }, useBtn, refreshBtn, removeBtn));
+  }
+
+  // ---------------------------------------------------------------- add form
+
+  function field(label, input, hint) {
+    return h('div', { class: 'field' }, h('label', { text: label }), input, hint ? h('div', { class: 'hint', text: hint }) : null);
+  }
+
+  function addForm(first) {
+    const name = h('input', { type: 'text', placeholder: 'e.g. My IPTV', autocomplete: 'off' });
+    const server = h('input', { type: 'url', placeholder: 'http://provider.example:8080', autocomplete: 'off', spellcheck: 'false' });
+    const user = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false' });
+    const pass = h('input', { type: 'password', autocomplete: 'off' });
+    const url = h('input', { type: 'url', placeholder: 'http://provider.example/get.php?username=…&password=…&type=m3u_plus', autocomplete: 'off', spellcheck: 'false' });
+    const file = h('input', { type: 'file', accept: '.m3u,.m3u8,.txt' });
+    const fileName = h('span', { text: 'No file chosen' });
+    const pickBtn = h('button', { type: 'button', class: 'btn small', html: icon('folder') }, h('span', { text: 'Choose file…' }));
+    pickBtn.addEventListener('click', () => file.click());
+    file.addEventListener('change', () => (fileName.textContent = file.files[0]?.name || 'No file chosen'));
+    const epgUrl = h('input', { type: 'url', placeholder: 'Leave empty to use the guide from your provider', autocomplete: 'off', spellcheck: 'false' });
+    const status = h('div', { class: 'form-status' });
+    const submit = h('button', { type: 'submit', class: 'btn primary', html: icon('plus') }, h('span', { text: 'Add playlist' }));
+
+    const tabs = [['xtream', 'Xtream Codes login'], ['m3u', 'M3U link'], ['m3u-file', 'M3U file']];
+    const tabBar = h('div', { class: 'tabs', 'data-row': '' }, tabs.map(([id, label]) => h('button', {
+      type: 'button',
+      class: id === tab ? 'on' : '',
+      text: label,
+      onclick: () => {
+        tab = id;
+        render();
+        root.querySelector('.form .tabs .on')?.focus();
+      },
+    })));
+
+    const fields = tab === 'xtream'
+      ? [field('Server URL', server, 'The address your provider gave you, including the port if there is one.'), h('div', { class: 'field-row' }, field('Username', user), field('Password', pass))]
+      : tab === 'm3u'
+        ? [field('Playlist URL', url, 'Paste your M3U / M3U8 link. Xtream "get.php" links are detected and upgraded to a full login automatically.')]
+        : [h('div', { class: 'file-drop' }, pickBtn, fileName, file)];
+    file.style.display = 'none';
+
+    const form = h('form', { class: 'form', novalidate: true },
+      tabBar,
+      ...fields,
+      field('Name (optional)', name),
+      field('TV guide URL (optional)', epgUrl, 'An XMLTV link (.xml or .xml.gz). Only needed if your provider\'s guide is missing.'),
+      h('div', { class: 'form-actions', 'data-row': '', style: { display: 'flex', gap: '0.8rem', alignItems: 'center' } },
+        submit,
+        !first ? h('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: () => { showForm = false; render(); } }) : null,
+        status));
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = { type: tab, name: name.value, epgUrl: epgUrl.value };
+      if (tab === 'xtream') Object.assign(body, { server: server.value, username: user.value, password: pass.value });
+      else if (tab === 'm3u') body.url = url.value;
+      else {
+        const f = file.files[0];
+        if (!f) {
+          status.className = 'form-status error';
+          status.textContent = 'Choose a playlist file first';
+          return;
+        }
+        body.content = await f.text();
+        body.filename = f.name;
+      }
+      submit.disabled = true;
+      status.className = 'form-status';
+      status.replaceChildren(h('div', { class: 'spinner' }), 'Connecting to your provider… large playlists can take a minute.');
+      try {
+        const { source } = await api.addSource(body);
+        await app.reloadState();
+        app.toast(`"${source.name}" added`);
+        app.showView('live', { force: true });
+      } catch (err) {
+        submit.disabled = false;
+        status.className = 'form-status error';
+        status.textContent = err.message;
+      }
+    });
+    return form;
+  }
+
+  // ---------------------------------------------------------------- playback & guide
+
+  function playbackSection() {
+    const s = app.state.settings;
+    const radio = (value, title, sub) => {
+      const input = h('input', { type: 'radio', name: 'fmt', value, checked: s.liveFormat === value });
+      input.addEventListener('change', async () => {
+        await api.saveSettings({ liveFormat: value });
+        app.state.settings.liveFormat = value;
+        app.toast('Saved. Applies from the next channel you open.');
+      });
+      return h('label', { class: 'radio' }, input, h('span', {}, title, h('small', { text: sub })));
+    };
+    const compatRadio = (value, title, sub) => {
+      const input = h('input', { type: 'radio', name: 'compat', value, checked: s.compat === value, disabled: !app.state.ffmpeg && value !== 'off' });
+      input.addEventListener('change', async () => {
+        const r = await api.saveSettings({ compat: value });
+        app.state.settings = r.settings;
+        app.syncPlayer();
+        app.toast('Saved. Applies from the next channel you open.');
+      });
+      return h('label', { class: 'radio' }, input, h('span', {}, title, h('small', { text: sub })));
+    };
+    const ff = app.state.ffmpeg;
+    const ffPath = h('input', { type: 'text', value: s.ffmpegPath || '', placeholder: ff ? `Found automatically: ${ff.path}` : 'C:\\ffmpeg\\bin\\ffmpeg.exe', spellcheck: 'false' });
+    const saveFf = h('button', { type: 'button', class: 'btn small', text: 'Save' });
+    saveFf.addEventListener('click', async () => {
+      try {
+        const r = await api.saveSettings({ ffmpegPath: ffPath.value });
+        app.state.settings = r.settings;
+        await app.reloadState();
+        app.toast(app.state.ffmpeg ? `Using ffmpeg ${app.state.ffmpeg.version}` : 'ffmpeg not found');
+        render();
+      } catch (err) {
+        app.toast(err.message, { error: true });
+      }
+    });
+    const compatBlock = h('div', { style: { marginTop: '1.6rem' } },
+      h('h3', { text: 'Compatibility mode' }),
+      h('p', { class: 'lead', text: 'Some channels use sound or video the built-in player cannot decode (often Dolby / AC-3 sound, or old MPEG-2 video). Compatibility mode converts them on the fly with ffmpeg so they play anyway.' }),
+      h('div', { class: `form-status${ff ? '' : ' error'}` },
+        ff ? h('span', { style: { color: 'var(--good)' }, html: icon('check') }) : h('span', { html: icon('alert') }),
+        ff ? `ffmpeg ${ff.version} found${ff.h264 ? '' : ' (without an H.264 encoder: only sound can be converted)'}`
+          : 'ffmpeg was not found on this PC. Install it (for example: winget install Gyan.FFmpeg) and restart IPTViewer, or enter its location below.'),
+      h('div', { class: 'radio-row', 'data-row': '', style: { marginTop: '0.8rem' } },
+        compatRadio('auto', 'Automatic (recommended)', 'Only channels that fail to play'),
+        compatRadio('always', 'Always', 'Every channel (uses more CPU)'),
+        compatRadio('off', 'Off', 'Never convert')),
+      h('div', { class: 'field', style: { marginTop: '1rem' } },
+        h('label', { text: 'ffmpeg location (optional)' }),
+        h('div', { style: { display: 'flex', gap: '0.6rem' }, 'data-row': '' }, h('div', { style: { flex: 1, display: 'flex' } }, ffPath), saveFf),
+        h('div', { class: 'hint', text: 'Leave empty to find it automatically.' })));
+    const startRadio = (value, title, sub) => {
+      const input = h('input', { type: 'radio', name: 'startup', value, checked: prefs.ui('startup', 'browse') === value });
+      input.addEventListener('change', () => {
+        prefs.setUi('startup', value);
+        app.toast('Saved');
+      });
+      return h('label', { class: 'radio' }, input, h('span', {}, title, h('small', { text: sub })));
+    };
+    const startBlock = h('div', { style: { marginTop: '1.6rem' } },
+      h('h3', { text: 'When the app starts' }),
+      h('div', { class: 'radio-row', 'data-row': '' },
+        startRadio('browse', 'Show the channel list', 'With the last channel in the preview'),
+        startRadio('fullscreen', 'Play the last channel full screen', 'Like switching on a TV')));
+    const ua = h('input', { type: 'text', value: s.userAgent, spellcheck: 'false' });
+    const saveUa = h('button', { type: 'button', class: 'btn small', text: 'Save' });
+    saveUa.addEventListener('click', async () => {
+      const r = await api.saveSettings({ userAgent: ua.value });
+      app.state.settings = r.settings;
+      ua.value = r.settings.userAgent;
+      app.toast('User agent saved');
+    });
+    const resetUa = h('button', { type: 'button', class: 'btn small', text: 'Reset' });
+    resetUa.addEventListener('click', async () => {
+      const r = await api.saveSettings({ userAgent: '' });
+      app.state.settings = r.settings;
+      ua.value = r.settings.userAgent;
+      app.toast('User agent reset');
+    });
+    return sec('playback', 'Playback', 'film',
+      h('h2', { text: 'Playback' }),
+      h('p', { class: 'lead', text: 'Stream format used for Xtream Codes accounts. If one does not work, the other is tried automatically.' }),
+      h('div', { class: 'radio-row', 'data-row': '' },
+        radio('ts', 'MPEG-TS (recommended)', 'Fastest channel switching'),
+        radio('m3u8', 'HLS', 'Try this if channels keep buffering')),
+      h('div', { class: 'field', style: { marginTop: '1.2rem' } },
+        h('label', { text: 'User agent' }),
+        h('div', { style: { display: 'flex', gap: '0.6rem' }, 'data-row': '' }, h('div', { style: { flex: 1, display: 'flex' } }, ua), saveUa, resetUa),
+        h('div', { class: 'hint', text: 'Some providers only allow certain players. Change this only if your provider tells you to.' })),
+      compatBlock,
+      startBlock);
+  }
+
+  function channelsSection() {
+    const manage = h('button', { type: 'button', class: 'btn small', html: icon('eye') }, h('span', { text: 'Manage groups…' }));
+    manage.addEventListener('click', async () => {
+      try {
+        await app.catalog('live');
+        app.actions.manageGroups();
+      } catch (err) {
+        app.toast(err.message, { error: true });
+      }
+    });
+    const hidden = prefs.hiddenGroups(app.source.id).length;
+    const list = prefs.reminders().filter((r) => r.end > Date.now());
+    const rows = list.map((r) => {
+      const del = h('button', { type: 'button', class: 'btn small', html: icon('trash'), title: 'Cancel reminder' });
+      del.addEventListener('click', () => {
+        prefs.removeReminder(r);
+        app.emit('reminders');
+        render();
+      });
+      return h('div', { class: 'reminder-row', 'data-row': '' },
+        h('span', { class: 'bell', html: icon('bell') }),
+        h('span', { class: 'grow ellipsis', text: `${fmtDay(r.start)} ${fmtTime(r.start)} · ${r.title}` }),
+        h('span', { class: 'muted ellipsis', text: r.name }),
+        del);
+    });
+    return sec('channels', 'Channels', 'grid',
+      h('h2', { text: 'Channels' }),
+      h('p', { class: 'lead', text: `Hide groups you never watch and put your favourite groups first.${hidden ? ` ${hidden} group${hidden > 1 ? 's are' : ' is'} hidden.` : ''}` }),
+      h('div', { 'data-row': '' }, manage),
+      h('h3', { style: { marginTop: '1.6rem' }, text: 'Reminders' }),
+      rows.length ? h('div', { class: 'reminders' }, rows) : h('p', { class: 'lead', text: 'No reminders. In the TV Guide, press OK on a programme that has not started yet and choose "Remind me".' }));
+  }
+
+  // ---------------------------------------------------------------- Livestreams (Twitch)
+
+  function twitchSection() {
+    const tw = app.twitch;
+    const kids = [
+      h('h2', { text: 'Livestreams' }),
+      h('p', { class: 'lead', text: 'Add Twitch channels here. They appear in a "Livestreams" group in Live TV and the TV Guide, live ones first, with the top live channels on Twitch below them. In full screen, T shows the chat and Q changes the quality.' }),
+    ];
+    // Sign-in
+    if (tw.auth) {
+      const out = h('button', { type: 'button', class: 'btn small', text: 'Sign out' });
+      out.addEventListener('click', async () => {
+        out.disabled = true;
+        try {
+          await app.native?.call('twitch:signout');
+        } finally {
+          await tw.refresh();
+          render();
+        }
+      });
+      const follows = h('input', { type: 'checkbox', checked: tw.follows });
+      follows.addEventListener('change', async () => {
+        try {
+          await tw.setFollows(follows.checked);
+          app.toast(follows.checked ? 'Showing the channels you follow' : 'Followed channels hidden');
+        } catch (err) {
+          app.toast(err.message, { error: true });
+        }
+        render();
+      });
+      kids.push(
+        h('div', { class: 'form-status', 'data-row': '' },
+          h('span', { style: { color: 'var(--good)' }, html: icon('check') }),
+          h('span', { class: 'grow', text: `Signed in as ${tw.auth.displayName}. Twitch Turbo and channel subscriptions apply here, so those channels play without ads.` }),
+          out),
+        h('label', { class: 'check' }, follows, h('span', {}, 'Show the channels I follow', h('small', { text: 'Added to Livestreams automatically' }))),
+        tw.followsError ? h('div', { class: 'form-status error', text: `Followed channels could not be loaded: ${tw.followsError}` }) : null);
+    } else if (app.native) {
+      const inBtn = h('button', { type: 'button', class: 'btn small primary', html: icon('twitch') }, h('span', { text: 'Sign in with Twitch' }));
+      inBtn.addEventListener('click', async () => {
+        inBtn.disabled = true;
+        inBtn.lastChild.textContent = 'Waiting for Twitch…';
+        try {
+          const r = await app.native.call('twitch:signin');
+          if (r?.ok) app.toast(`Signed in as ${r.auth.displayName}`);
+          else if (r?.error) app.toast(r.error, { error: true });
+        } catch (err) {
+          app.toast(err.message, { error: true });
+        }
+        await tw.refresh();
+        render();
+      });
+      kids.push(h('div', { class: 'twitch-signin', 'data-row': '' },
+        h('p', { class: 'lead', text: 'Optional: sign in to add the channels you follow, and to watch without ads if you have Twitch Turbo or subscribe to a channel. Sign-in happens on Twitch\'s own page; IPTViewer never sees your password.' }),
+        inBtn));
+    }
+    // Twitch's top live channels
+    const topBox = h('input', { type: 'checkbox', checked: tw.top });
+    topBox.addEventListener('change', async () => {
+      try {
+        await tw.setTop({ top: topBox.checked });
+        app.toast(topBox.checked ? 'Showing the top live channels on Twitch' : 'Top live channels hidden');
+      } catch (err) {
+        app.toast(err.message, { error: true });
+      }
+      render();
+    });
+    const langBtn = h('button', { type: 'button', class: 'btn small', html: icon('globe') }, h('span', { text: langName(tw.topLang) }));
+    langBtn.addEventListener('click', () => openMenu(app, {
+      title: 'Top live channels',
+      subtitle: 'Only channels that stream in',
+      side: true,
+      items: ['', ...TOP_LANGS].map((code) => ({
+        label: langName(code),
+        icon: code === tw.topLang ? 'check' : 'blank',
+        action: async () => {
+          try {
+            await tw.setTop({ topLang: code });
+            app.toast(code ? `Top live channels in ${langName(code)}` : 'Top live channels in all languages');
+          } catch (err) {
+            app.toast(err.message, { error: true });
+          }
+          render();
+        },
+      })),
+    }));
+    kids.push(
+      h('label', { class: 'check', style: { marginTop: '1rem' } }, topBox, h('span', {}, 'Show the top 100 live channels', h('small', { text: 'The most-watched live channels on Twitch right now, below your own. Updated every couple of minutes.' }))),
+      tw.top ? h('div', { class: 'field', style: { marginTop: '0.8rem' } },
+        h('label', { text: 'Language' }),
+        h('div', { style: { display: 'flex', gap: '0.6rem', alignItems: 'center' }, 'data-row': '' }, langBtn)) : null,
+      tw.top && tw.topError ? h('div', { class: 'form-status error', text: `The top channels could not be loaded: ${tw.topError}` }) : null);
+    // Add a channel
+    const input = h('input', { type: 'text', placeholder: 'Channel name or link, e.g. twitch.tv/name', spellcheck: 'false', autocomplete: 'off' });
+    const add = h('button', { type: 'button', class: 'btn small', html: icon('plus') }, h('span', { text: 'Add' }));
+    const doAdd = async () => {
+      if (!input.value.trim()) return;
+      add.disabled = true;
+      try {
+        await tw.add(input.value);
+        app.toast('Added to Livestreams');
+        input.value = '';
+        render();
+      } catch (err) {
+        app.toast(err.message, { error: true });
+        add.disabled = false;
+      }
+    };
+    add.addEventListener('click', doAdd);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        doAdd();
+      }
+    });
+    kids.push(h('div', { class: 'field', style: { marginTop: '1rem' } },
+      h('label', { text: 'Add a channel' }),
+      h('div', { style: { display: 'flex', gap: '0.6rem' }, 'data-row': '' }, h('div', { style: { flex: 1, display: 'flex' } }, input), add)));
+    const added = tw.items.filter((it) => it.tw.added);
+    if (added.length) {
+      kids.push(h('div', { class: 'tw-list' }, added.map((it) => {
+        const del = h('button', { type: 'button', class: 'btn small', html: icon('trash'), title: `Remove ${it.name}` });
+        del.addEventListener('click', async () => {
+          await tw.remove(it.tw.login).catch((err) => app.toast(err.message, { error: true }));
+          render();
+        });
+        const box = logoBox();
+        setLogo(box, it.logo, it.name);
+        return h('div', { class: 'reminder-row', 'data-row': '' },
+          box,
+          h('span', { class: 'grow ellipsis', text: it.name }),
+          h('span', { class: it.tw.live ? 'live-pill' : 'muted', text: it.tw.live ? `Live · ${viewers(it.tw.viewers)}` : it.tw.missing ? 'Not found' : 'Offline' }),
+          del);
+      })));
+    } else if (!tw.auth) {
+      kids.push(h('p', { class: 'lead', text: 'No channels yet.' }));
+    }
+    if (tw.error) kids.push(h('div', { class: 'form-status error', text: `Twitch could not be reached: ${tw.error}` }));
+    return sec('twitch', 'Livestreams', 'twitch', ...kids.filter(Boolean));
+  }
+
+  // ---------------------------------------------------------------- Web
+
+  function webSection() {
+    if (!app.native) return null;
+    const w = app.state.settings.web || {};
+    const save = async (patch) => {
+      const r = await api.saveSettings({ web: { ...app.state.settings.web, ...patch } });
+      app.state.settings = r.settings;
+    };
+    const on = h('input', { type: 'checkbox', checked: w.adblock !== false });
+    on.addEventListener('change', async () => {
+      await save({ adblock: on.checked });
+      app.toast(on.checked ? 'Ad blocker on. Reload open pages to apply.' : 'Ad blocker off');
+    });
+    const status = h('div', { class: 'form-status' }, h('div', { class: 'spinner' }), 'Checking the filter lists…');
+    const update = h('button', { type: 'button', class: 'btn small', html: icon('refresh') }, h('span', { text: 'Update filter lists' }));
+    const paintStatus = (a) => {
+      if (!a) return;
+      status.className = `form-status${a.error && !a.ready ? ' error' : ''}`;
+      if (a.loading && !a.ready) status.replaceChildren(h('div', { class: 'spinner' }), 'Downloading the filter lists…');
+      else if (a.ready) status.replaceChildren(h('span', { style: { color: 'var(--good)' }, html: icon('check') }), `Filter lists ready, updated ${fmtDay(a.updated)} ${fmtTime(a.updated)}. They update automatically every week.`);
+      else status.textContent = `The filter lists could not be downloaded${a.error ? `: ${a.error}` : ''}. Check your internet connection, then press "Update filter lists".`;
+    };
+    app.native.call('web:stats', 0).then((r) => paintStatus(r.adblock)).catch(() => {});
+    update.addEventListener('click', async () => {
+      update.disabled = true;
+      status.replaceChildren(h('div', { class: 'spinner' }), 'Downloading the filter lists…');
+      try {
+        paintStatus(await app.native.call('web:update-filters'));
+      } finally {
+        update.disabled = false;
+      }
+    });
+    const allow = w.allow || [];
+    const rows = allow.map((host) => {
+      const del = h('button', { type: 'button', class: 'btn small', html: icon('trash'), title: 'Block ads on this site again' });
+      del.addEventListener('click', async () => {
+        await save({ allow: allow.filter((x) => x !== host) });
+        render();
+      });
+      return h('div', { class: 'reminder-row', 'data-row': '' }, h('span', { class: 'bell', html: icon('shieldOff') }), h('span', { class: 'grow ellipsis', text: host }), del);
+    });
+    return sec('web', 'Web', 'globe',
+      h('h2', { text: 'Web' }),
+      h('p', { class: 'lead', text: 'The Web section is a browser for sites like YouTube and Twitch. It blocks ads and trackers with the same filter lists as uBlock Origin (EasyList, EasyPrivacy). Sites that need copy protection, such as Netflix, Disney+ and Prime Video, cannot play here.' }),
+      h('label', { class: 'check' }, on, h('span', {}, 'Block ads and trackers', h('small', { text: 'Turn it off for a single site from the shield button in the Web section' }))),
+      status,
+      h('div', { 'data-row': '', style: { display: 'flex', gap: '0.6rem', marginTop: '0.8rem' } }, update),
+      h('p', { class: 'lead', style: { marginTop: '0.8rem' }, text: 'To clear browsing history, cookies and logins, use "Clear history" under Privacy.' }),
+      h('h3', { style: { marginTop: '1.4rem' }, text: 'Sites where ads are allowed' }),
+      rows.length ? h('div', { class: 'reminders' }, rows) : h('p', { class: 'lead', text: 'None. The ad blocker is on for every site.' }));
+  }
+
+  // ---------------------------------------------------------------- Privacy
+
+  function privacySection() {
+    privateBox = h('input', { type: 'checkbox', checked: app.private });
+    privateBox.addEventListener('change', () => app.setPrivate(privateBox.checked));
+    const always = h('input', { type: 'checkbox', checked: prefs.ui('startPrivate', false) });
+    always.addEventListener('change', () => {
+      prefs.setUi('startPrivate', always.checked);
+      app.toast(always.checked ? 'IPTViewer will start in private mode' : 'IPTViewer will start normally');
+    });
+    const clear = h('button', { type: 'button', class: 'btn small', html: icon('trash') }, h('span', { text: 'Clear history…' }));
+    clear.addEventListener('click', () => app.actions.clearHistoryMenu());
+    const web = app.native
+      ? ' Web pages open in a separate session, and their history, cookies and logins are deleted when private mode ends.'
+      : '';
+    return sec('privacy', 'Privacy', 'shield',
+      h('h2', { text: 'Privacy' }),
+      h('p', { class: 'lead', text: `In private mode nothing you watch or browse is saved. Channels don't go into Recently watched and don't reopen the next time you start the app.${web} Livestreams play without your Twitch account.` }),
+      h('label', { class: 'check' }, privateBox, h('span', {}, 'Private mode', h('small', { text: 'Also in the menu, or press Ctrl+Shift+N. It stays on until you switch it off or close the app.' }))),
+      h('label', { class: 'check' }, always, h('span', {}, 'Always start in private mode', h('small', { text: 'Private mode is on every time IPTViewer opens' }))),
+      h('div', { 'data-row': '', style: { display: 'flex', gap: '0.6rem', marginTop: '1rem' } }, clear),
+      h('p', { class: 'lead', style: { marginTop: '0.6rem' }, text: app.native
+        ? 'Clear what you watched, what you browsed, or everything (including website logins). Favorites, bookmarks, reminders and settings are kept.'
+        : 'Clear the list of channels you watched. Favorites, reminders and settings are kept.' }));
+  }
+
+  // ---------------------------------------------------------------- Appearance
+
+  function appearanceSection() {
+    const opt = (value, title, sub) => {
+      const input = h('input', { type: 'radio', name: 'theme', value, checked: app.theme === value });
+      input.addEventListener('change', () => app.setTheme(value));
+      return h('label', { class: 'radio theme-opt' }, input, h('i', { class: `swatch ${value}` }), h('span', {}, title, h('small', { text: sub })));
+    };
+    return sec('appearance', 'Appearance', 'contrast',
+      h('h2', { text: 'Appearance' }),
+      h('p', { class: 'lead', text: 'Choose how IPTViewer looks. Video, the channel banner and the full-screen controls always stay dark.' }),
+      h('div', { class: 'radio-row', 'data-row': '' },
+        opt('dark', 'Dark', 'Jet black'),
+        opt('light', 'Light', 'White'),
+        opt('system', 'Match Windows', 'Follows your Windows setting')));
+  }
+
+  function guideSection() {
+    const s = app.source;
+    epgStatusEl = h('div', { class: 'form-status' });
+    const url = h('input', { type: 'url', value: s.epgUrl || '', placeholder: 'Automatic (from your provider)', spellcheck: 'false' });
+    const save = h('button', { type: 'button', class: 'btn small', text: 'Save' });
+    save.addEventListener('click', async () => {
+      try {
+        await api.updateSource(s.id, { epgUrl: url.value });
+        await api.epgRefresh(s.id);
+        await app.reloadState();
+        epg.reset();
+        app.toast('Guide URL saved. Downloading guide…');
+        updateGuideStatus();
+      } catch (err) {
+        app.toast(err.message, { error: true });
+      }
+    });
+    const refresh = h('button', { type: 'button', class: 'btn small', html: icon('refresh') }, h('span', { text: 'Reload guide now' }));
+    refresh.addEventListener('click', async () => {
+      await api.epgRefresh(s.id);
+      epg.reset();
+      updateGuideStatus();
+    });
+    return sec('guide', 'TV Guide', 'guide',
+      h('h2', { text: 'TV Guide' }),
+      h('p', { class: 'lead', text: `Programme information for "${s.name}". It refreshes automatically twice a day.` }),
+      epgStatusEl,
+      h('div', { class: 'field', style: { marginTop: '0.8rem' } },
+        h('label', { text: 'Guide (XMLTV) URL' }),
+        h('div', { style: { display: 'flex', gap: '0.6rem' }, 'data-row': '' }, h('div', { style: { flex: 1, display: 'flex' } }, url), save, refresh)));
+  }
+
+  async function updateGuideStatus() {
+    if (!epgStatusEl || !app.source) return;
+    try {
+      const st = await api.epgStatus(app.source.id);
+      const el = epgStatusEl;
+      el.className = 'form-status';
+      if (st.status === 'loading') el.replaceChildren(h('div', { class: 'spinner' }), 'Downloading and reading the guide…');
+      else if (st.status === 'ready') {
+        el.replaceChildren(h('span', { style: { color: 'var(--good)' }, html: icon('check') }),
+          `Guide ready: ${st.channels.toLocaleString()} channels, ${st.programmes.toLocaleString()} programmes, updated ${fmtTime(st.updated)}`
+          + (st.error ? ` (last update failed: ${st.error})` : ''));
+      } else if (st.status === 'none') el.textContent = 'Your playlist does not include a guide. Add an XMLTV guide URL below.';
+      else if (st.status === 'error') {
+        el.className = 'form-status error';
+        el.textContent = `Guide could not be loaded: ${st.error}`;
+      } else el.textContent = 'The guide loads when you open Live TV.';
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // ---------------------------------------------------------------- page
+
+  function renderNav() {
+    navEl.replaceChildren(...[...inner.querySelectorAll('section[data-nav]')].map((s) => h('div', {
+      class: 'nav-item',
+      'data-id': s.dataset.section,
+      html: `${icon(s.dataset.icon)}<span>${s.dataset.nav}</span>`,
+      onclick: () => {
+        pinned = s.dataset.section;
+        markNav(pinned);
+        // Move the keyboard focus there too, so arrow keys carry on from the section picked.
+        focusables().find((x) => s.contains(x))?.focus({ preventScroll: true });
+        s.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      },
+    })));
+    spy();
+  }
+
+  function markNav(id) {
+    for (const it of navEl.children) it.classList.toggle('on', it.dataset.id === id);
+  }
+
+  /** Highlight the section being looked at: the one with the keyboard focus, else the one at the top of the page. */
+  function spy() {
+    if (!navEl) return;
+    if (pinned) return markNav(pinned);
+    const view = root.getBoundingClientRect();
+    const a = document.activeElement;
+    if (a && inner.contains(a)) {
+      const r = a.getBoundingClientRect();
+      const s = a.closest('section[data-nav]');
+      if (s && r.bottom > view.top && r.top < view.bottom) return markNav(s.dataset.section);
+    }
+    const secs = [...inner.querySelectorAll('section[data-nav]')];
+    let cur = secs[0];
+    for (const s of secs) if (s.getBoundingClientRect().top - view.top <= view.height * 0.3) cur = s;
+    if (root.scrollTop + root.clientHeight >= root.scrollHeight - 4) {
+      // At the very bottom, short last sections can never reach the top: pick the first one fully in view.
+      cur = secs.find((s) => s.getBoundingClientRect().top >= view.top) || cur;
+      if (cur && cur.getBoundingClientRect().top - view.top > view.height * 0.3) cur = secs[secs.indexOf(cur) - 1] || cur;
+    }
+    markNav(cur?.dataset.section);
+  }
+
+  function render() {
+    const sources = app.state.sources;
+    const first = !sources.length;
+    const active = document.activeElement;
+    const hadFocus = root.contains(active);
+    inner.replaceChildren(...[
+      first
+        ? h('div', { class: 'welcome' },
+          h('h1', { text: 'Welcome to IPTViewer' }),
+          h('p', { text: 'Add your IPTV subscription to start watching. You can sign in with the Xtream Codes details from your provider, or use an M3U playlist link or file.' }))
+        : null,
+      !first
+        ? sec('playlists', 'Playlists', 'list',
+          h('h2', { text: 'Playlists' }),
+          h('div', { class: 'src-list' }, sources.map(sourceCard)),
+          !showForm ? h('button', { class: 'btn', style: { marginTop: '1rem' }, html: icon('plus'), onclick: () => { showForm = true; render(); move(1); } }, h('span', { text: 'Add another playlist' })) : null)
+        : null,
+      first || showForm ? h('section', {}, first ? h('h2', { text: 'Add your playlist' }) : h('h2', { text: 'Add a playlist' }), addForm(first)) : null,
+      appearanceSection(),
+      !first ? playbackSection() : null,
+      app.source ? channelsSection() : null,
+      app.source ? (twSecEl = twitchSection()) : null,
+      webSection(),
+      privacySection(),
+      app.source ? guideSection() : null,
+      sec('keys', 'Remote & keyboard', 'keyboard', h('h2', { text: 'Remote & keyboard' }),
+        ...KEYS.map(([title, keys]) => h('div', {}, h('h3', { text: title }), h('div', { class: 'keys' }, keys.map(([k, d]) => h('div', {}, h('span', { text: d }), h('kbd', { text: k }))))))),
+      sec('about', 'About', 'info',
+        h('h2', { text: 'About' }),
+        h('p', { class: 'lead', text: app.state.vlc
+          ? 'VLC is installed: channels that won\'t play here can be opened in VLC from the error screen.'
+          : 'Tip: install VLC media player to get an "Open in VLC" option for channels the built-in player cannot decode.' }),
+        h('p', { class: 'lead', text: `Your playlists, favorites and settings are stored in ${app.state.dataDir}` }),
+        h('p', { class: 'lead', text: `If something goes wrong, details are written to ${app.state.dataDir}\\logs\\main.log` })),
+    ].filter(Boolean));
+    root.classList.toggle('first', first);
+    renderNav();
+    updateGuideStatus();
+    if (first) setTimeout(() => root.querySelector('.form input[type="url"]')?.focus(), 50);
+    else if (hadFocus && !root.contains(document.activeElement)) move(1);
+  }
+
+  return {
+    id: 'settings',
+
+    mount(el, opts = {}) {
+      inner = h('div', { class: 'settings-inner' });
+      navEl = h('nav', { class: 'settings-nav', 'aria-label': 'Settings sections' });
+      root = h('div', { class: 'settings' },
+        h('header', { class: 'settings-head' },
+          h('h1', { text: 'Settings' }),
+          h('p', { text: 'Manage your playlists, appearance, playback, livestreams and privacy.' })),
+        h('div', { class: 'settings-body' }, navEl, inner));
+      root.addEventListener('scroll', spy, { passive: true });
+      root.addEventListener('focusin', spy);
+      root.addEventListener('wheel', () => (pinned = null), { passive: true });
+      root.addEventListener('pointerdown', (e) => {
+        if (!e.target.closest('.nav-item')) pinned = null; // scrollbar drags and clicks in the page
+      });
+      el.append(root);
+      render();
+      if (opts.section) {
+        const sec = root.querySelector(`[data-section="${opts.section}"]`);
+        if (sec) {
+          sec.scrollIntoView({ block: 'start' });
+          sec.querySelector('button, input')?.focus();
+        }
+      }
+      // Live status refreshes every minute: redraw only the Livestreams section, and not while it has the focus.
+      offTwitch = app.on('twitch', () => {
+        if (!twSecEl?.isConnected || twSecEl.contains(document.activeElement)) return;
+        const next = twitchSection();
+        twSecEl.replaceWith(next);
+        twSecEl = next;
+      });
+      poll = setInterval(updateGuideStatus, 3000);
+      // Private mode switched from the menu or with Ctrl+Shift+N while Settings is open.
+      offPrivate = app.on('private', (on) => {
+        if (privateBox) privateBox.checked = on;
+      });
+    },
+
+    unmount() {
+      clearInterval(poll);
+      offTwitch?.();
+      offPrivate?.();
+    },
+
+    focus() {
+      if (!root.contains(document.activeElement)) move(0);
+    },
+
+    onKey(e) {
+      const k = e.key;
+      const a = document.activeElement;
+      pinned = null;
+      const inInput = isTextInput(a);
+      if (k === 'ArrowDown' || k === 'ArrowUp') {
+        move(k === 'ArrowDown' ? 1 : -1);
+        return true;
+      }
+      if ((k === 'ArrowLeft' || k === 'ArrowRight') && !inInput) {
+        const row = a?.closest?.('[data-row]');
+        if (row && root.contains(row)) {
+          const items = focusables().filter((x) => row.contains(x));
+          const i = items.indexOf(a) + (k === 'ArrowRight' ? 1 : -1);
+          if (items[i]) {
+            items[i].focus();
+            spy();
+            return true;
+          }
+        }
+        return k === 'ArrowRight';
+      }
+      if (k === 'Escape' && inInput) {
+        a.blur();
+        return true;
+      }
+      if (k === 'Enter' && (a?.type === 'radio' || a?.type === 'checkbox')) {
+        a.click();
+        return true;
+      }
+      return false;
+    },
+  };
+}

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' wss://irc-ws.chat.twitch.tv; media-src 'self' blob: data:; img-src * data: blob:; style-src 'self' 'unsafe-inline'">
+  <title>IPTViewer</title>
+  <link rel="icon" href="/icon.png">
+  <script src="/js/theme-boot.js"></script>
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/vendor/hls.js"></script>
+  <script src="/vendor/mpegts.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body class="booting">
+  <div id="stage" class="hidden">
+    <video id="video" playsinline></video>
+    <div id="stage-status"></div>
+  </div>
+
+  <nav id="rail" aria-label="Main menu"></nav>
+  <main id="view"></main>
+  <section id="web" class="hidden" aria-label="Web browser"></section>
+
+  <div id="osd" aria-live="polite"></div>
+  <div id="numentry"></div>
+  <div id="volume"></div>
+  <div id="clock"></div>
+  <div id="layers"></div>
+  <div id="toasts"></div>
+
+  <div id="splash">
+    <div class="splash-logo"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="9" width="40" height="27" rx="6"/><path d="M17 42h14"/><path d="M21 17.5v10l8.5-5z" fill="currentColor"/></svg></div>
+    <div class="splash-name">IPTViewer</div>
+    <div class="spinner"></div>
+  </div>
+</body>
+</html>

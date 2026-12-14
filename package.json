@@ -1,0 +1,71 @@
+{
+  "name": "iptviewer",
+  "productName": "IPTViewer",
+  "version": "1.4.4",
+  "description": "IPTV live channel player for Xtream Codes and M3U playlists",
+  "private": true,
+  "type": "module",
+  "main": "src/electron-main.js",
+  "scripts": {
+    "start": "electron .",
+    "server": "node src/server.js",
+    "icons": "node scripts/make-icon.mjs",
+    "build": "electron-builder --win --x64",
+    "build:installer": "electron-builder --win nsis --x64",
+    "build:portable": "electron-builder --win portable --x64"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "hls.js": "^1.7.5",
+    "mpegts.js": "^1.8.2"
+  },
+  "build": {
+    "appId": "app.iptviewer.desktop",
+    "productName": "IPTViewer",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "IPTViewer",
+      "artifactName": "IPTViewer-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "IPTViewer-Portable-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}
