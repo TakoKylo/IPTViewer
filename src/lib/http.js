@@ -101,7 +101,7 @@ export function request(url, { ua, headers = {}, signal, timeout = 20000, maxRed
       }
       const lib = u.protocol === 'https:' ? https : u.protocol === 'http:' ? http : null;
       if (!lib) return fail(new HttpError(400, `Unsupported address: ${u.protocol}`), target);
-      const hdrs = { 'User-Agent': ua, Accept: '*/*', Connection: 'keep-alive', ...headers };
+      const hdrs = { ...(ua ? { 'User-Agent': ua } : {}), Accept: '*/*', Connection: 'keep-alive', ...headers };
       if (payload != null) hdrs['Content-Length'] = Buffer.byteLength(payload);
       const req = lib.request(u, { method: verb, agent: agents[u.protocol], headers: hdrs });
       current = req;

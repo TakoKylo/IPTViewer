@@ -200,7 +200,7 @@ export function createChat(app) {
     /** Show chat for a Twitch channel (or hide it for anything else). */
     sync() {
       const it = app.tv.current;
-      const want = app.tv.watching && it?.tw?.live && prefs.ui('chat', true);
+      const want = app.tv.watching && it?.tw?.live && prefs.ui('chat', true) && !app.together?.panelShown;
       if (!want) return chat.hide();
       if (channel !== it.tw.login) {
         disconnect();

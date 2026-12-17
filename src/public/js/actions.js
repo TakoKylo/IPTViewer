@@ -110,8 +110,30 @@ export function createActions(app) {
     });
   }
 
+  /** Hold OK on a friend's picture (Watch together). */
+  function roomMenu(item) {
+    const w = app.together;
+    const t = tv();
+    const n = item.room.now;
+    openMenu(app, {
+      title: item.name,
+      subtitle: `Shared by ${item.room.by}${n?.title ? ` · ${n.title}` : ''}`,
+      side: true,
+      items: [
+        { label: 'Change channel', sub: `Plays on ${item.room.by}'s app for everyone`, icon: 'list', action: () => w.picker() },
+        { label: 'React', sub: 'Everyone sees it over the picture', icon: 'smile', action: () => w.reactMenu() },
+        { label: w.panelShown ? 'Hide people and chat' : 'Show people and chat', icon: 'chat', action: () => w.togglePanel(!w.panelShown) },
+        { label: w.micOn ? 'Mute my microphone' : 'Talk (microphone on)', icon: w.micOn ? 'micOff' : 'mic', action: () => w.toggleMic() },
+        { label: 'Watch together page', sub: 'Room code, people and settings', icon: 'users', action: () => { t.exitWatch(); app.showView('together'); } },
+        { label: 'Stop watching', sub: 'You stay in the room', icon: 'close', action: () => t.stop() },
+        { label: 'Leave the room', icon: 'leave', action: () => w.leave() },
+      ],
+    });
+  }
+
   /** Options for a channel (hold OK / right-click). */
   function channelMenu(item, opts = {}) {
+    if (item.room) return roomMenu(item);
     if (item.tw) return twitchMenu(item, opts);
     const { list = null, favMove = false } = opts;
     const t = tv();
@@ -207,6 +229,7 @@ export function createActions(app) {
 
   /** Past programmes of a channel that can be replayed. */
   function catchupMenu(item) {
+    if (item?.room) return;
     if (!hasCatchup(item)) return app.toast('This channel has no catch-up.');
     const t = tv();
     const items = api.archive(src(), item.id).then(({ list }) => {

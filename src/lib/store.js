@@ -28,6 +28,7 @@ const defaultSettings = () => ({
   activeSource: null, liveFormat: 'ts', userAgent: DEFAULT_UA, compat: 'auto', ffmpegPath: '',
   twitch: { channels: [], follows: true },
   web: { adblock: true, allow: [] },
+  autoUpdate: true, // download updates by themselves (see updater.js)
 });
 
 let config = loadConfig();
@@ -44,9 +45,11 @@ function loadConfig() {
       settings: st,
       // Kept outside "settings" so it is never sent to the interface.
       twitchAuth: raw.twitchAuth && typeof raw.twitchAuth.token === 'string' ? raw.twitchAuth : null,
+      // Watch together relay (TURN). Also kept out of "settings": it can hold a Cloudflare API token.
+      relay: raw.relay && typeof raw.relay.kind === 'string' ? raw.relay : null,
     };
   } catch {
-    return { sources: [], settings: defaultSettings(), twitchAuth: null };
+    return { sources: [], settings: defaultSettings(), twitchAuth: null, relay: null };
   }
 }
 

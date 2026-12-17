@@ -6,7 +6,7 @@ export const KEYS = [
     ['Hold OK / right-click', 'Channel options (favorite, catch-up, start over…)'],
     ['← / Esc', 'Back · open the menu'],
     ['0 – 9', 'Jump to a channel number'],
-    ['Type letters', 'Search channels and programmes'],
+    ['Type letters', 'Search channels and programmes (in the group list: search groups)'],
     ['[  ]', 'Change group in the TV Guide'],
     ['? or F1', 'Show these shortcuts'],
   ]],
@@ -20,12 +20,20 @@ export const KEYS = [
     ['Z', 'Picture size: fit / fill / stretch'],
     ['P', 'Picture-in-picture (small floating window)'],
     ['S', 'Sleep timer'],
-    ['T', 'Chat on / off (livestreams) · game stats: next page, then off (sports)'],
+    ['T', 'Chat on / off (livestreams) · game stats: next page, then off (sports) · in a room: people and chat'],
     ['Q', 'Quality (livestreams and other HLS streams)'],
     ['M · + · −', 'Mute · volume up · volume down'],
     ['F', 'Add / remove favorite'],
     ['G', 'Open the TV Guide'],
     ['Esc', 'Leave full screen'],
+  ]],
+  ['Watch together', [
+    ['↑ ↓', 'On a friend\'s picture: ask their app to change channel'],
+    ['OK', 'On a friend\'s picture: pick a channel for everyone'],
+    ['T', 'People and chat beside the picture, on / off'],
+    ['/', 'Type a message'],
+    ['E', 'Send a reaction'],
+    ['Hold OK', 'Room options: microphone, stop watching, leave'],
   ]],
   ['Catch-up', [
     ['← →', 'Back / forward 1 minute'],
@@ -44,6 +52,6 @@ export const KEYS = [
   ['Window', [
     ['F11 / double-click video', 'Full screen window'],
     ['Media keys', 'Next / previous channel, pause'],
-    ['Ctrl+Shift+N', 'Private mode on / off (also in the menu)'],
+    ['Ctrl+Shift+N', 'Private mode on / off (also in Settings → Privacy)'],
   ]],
 ];

@@ -1,7 +1,7 @@
 {
   "name": "iptviewer",
   "productName": "IPTViewer",
-  "version": "1.4.4",
+  "version": "1.5.2",
   "description": "IPTV live channel player for Xtream Codes and M3U playlists",
   "private": true,
   "type": "module",
@@ -12,7 +12,8 @@
     "icons": "node scripts/make-icon.mjs",
     "build": "electron-builder --win --x64",
     "build:installer": "electron-builder --win nsis --x64",
-    "build:portable": "electron-builder --win portable --x64"
+    "build:portable": "electron-builder --win portable --x64",
+    "release": "node scripts/release.mjs"
   },
   "engines": {
     "node": ">=20"

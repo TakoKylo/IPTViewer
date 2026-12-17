@@ -16,6 +16,8 @@ export function liveView(app) {
   let infoEl;
   let titleEl;
   let searchInput;
+  let groupInput; // filters the group list
+  let gQuery = '';
   let groups = [];
   let list = []; // channels, or search results (may contain { _header } rows)
   let progs = []; // search results: programme matched for list[i], or null
@@ -39,6 +41,14 @@ export function liveView(app) {
     const lang = app.twitch.topLang ? ` · ${langName(app.twitch.topLang)}` : '';
     return [...(own.length ? [{ _header: 'Your channels' }, ...own] : []), { _header: `Top ${top.length} live on Twitch${lang}` }, ...top];
   };
+  /** The groups, filtered by the group search. */
+  const visibleGroups = () => {
+    const all = app.liveGroups();
+    if (!gQuery) return all;
+    const match = matcher(gQuery);
+    return all.filter((g) => match(g.name));
+  };
+  const noGroups = () => (gQuery ? `No groups match "${gQuery}"` : '');
   /** The list without header rows (for zapping and menus). */
   const channelsOnly = () => list.filter((x) => !x._header);
   const catchup = (it) => it?.arch && app.source?.type === 'xtream';
@@ -281,8 +291,23 @@ export function liveView(app) {
   }, 250);
 
   function refreshGroups() {
-    groups = app.liveGroups();
-    gGrid.setCount(groups.length, { cursor: Math.min(gGrid.cursor, groups.length - 1) });
+    groups = visibleGroups();
+    gGrid.setCount(groups.length, { cursor: Math.max(0, Math.min(gGrid.cursor, groups.length - 1)), empty: noGroups() });
+  }
+
+  /** Group search: narrows the group list as you type (the channel list stays as it is). */
+  function runGroupSearch() {
+    gQuery = groupInput.value.trim();
+    groups = visibleGroups();
+    const i = groups.findIndex((g) => g.id === groupId);
+    gGrid.setCount(groups.length, { cursor: Math.max(0, i), empty: noGroups() });
+  }
+
+  function clearGroupSearch() {
+    if (!gQuery && !groupInput.value) return false;
+    groupInput.value = '';
+    runGroupSearch();
+    return true;
   }
 
   async function load(opts) {
@@ -300,7 +325,7 @@ export function liveView(app) {
     }
     if (!root.isConnected) return;
     loading.remove();
-    groups = app.liveGroups();
+    groups = visibleGroups();
     const last = prefs.last(src());
     let gi = groups.findIndex((g) => g.id === (app.liveGroup || last.group));
     if (gi < 0) gi = 0;
@@ -355,18 +380,26 @@ export function liveView(app) {
     longPress: true,
 
     mount(el, opts) {
-      searchInput = h('input', { type: 'text', placeholder: 'Search channels & programmes', spellcheck: 'false' });
+      searchInput = h('input', { type: 'text', placeholder: 'Search channels', spellcheck: 'false' });
       searchInput.addEventListener('input', debounce(runSearch, 150));
       searchInput.addEventListener('focus', () => setZone('search'));
       searchInput.addEventListener('blur', () => {
         if (zone === 'search') setZone('channels');
+      });
+      groupInput = h('input', { type: 'text', placeholder: 'Search groups', spellcheck: 'false', 'aria-label': 'Search groups' });
+      groupInput.addEventListener('input', debounce(runGroupSearch, 120));
+      groupInput.addEventListener('focus', () => setZone('gsearch'));
+      groupInput.addEventListener('blur', () => {
+        if (zone === 'gsearch') setZone('groups');
       });
       const gEl = h('div');
       const cEl = h('div');
       infoEl = h('div', { class: 'prog-info' });
       titleEl = h('h2', { class: 'ellipsis grow' });
       root = h('div', { class: 'live' },
-        h('section', { class: 'panel groups' }, h('div', { class: 'panel-head' }, 'Groups'), gEl),
+        h('section', { class: 'panel groups' },
+          h('div', { class: 'panel-head' }, h('span', { class: 'panel-label', text: 'Groups' }), h('label', { class: 'search-box', html: icon('search') }, groupInput)),
+          gEl),
         h('section', { class: 'panel channels' },
           h('div', { class: 'panel-head' }, titleEl, h('label', { class: 'search-box', html: icon('search') }, searchInput)),
           cEl),
@@ -379,6 +412,7 @@ export function liveView(app) {
         create: createGroupRow,
         render: renderGroup,
         onClick: (i) => {
+          groupInput.blur();
           setZone('groups');
           gGrid.setCursor(i);
           selectGroup(i);
@@ -482,12 +516,36 @@ export function liveView(app) {
     },
 
     focus() {
-      setZone(zone === 'search' ? 'channels' : zone);
+      setZone(zone === 'search' ? 'channels' : zone === 'gsearch' ? 'groups' : zone);
     },
 
     onKey(e) {
       const k = e.key;
       if (document.activeElement === searchInput) zone = 'search';
+      if (document.activeElement === groupInput) zone = 'gsearch';
+      if (zone === 'gsearch') {
+        if (k === 'Escape') {
+          clearGroupSearch();
+          groupInput.blur();
+          setZone('groups');
+          return true;
+        }
+        if (k === 'ArrowDown') {
+          groupInput.blur();
+          setZone('groups');
+          return true;
+        }
+        if (k === 'Enter') {
+          // Open the group under the cursor (the first match, after typing).
+          groupInput.blur();
+          if (groups.length) {
+            selectGroup(gGrid.cursor);
+            setZone('channels');
+          } else setZone('groups');
+          return true;
+        }
+        return false;
+      }
       if (zone === 'search') {
         if (k === 'Escape') {
           searchInput.value = '';
@@ -521,6 +579,15 @@ export function liveView(app) {
         tv.commitNumber();
         return true;
       }
+      if (zone === 'groups' && (k === '/' || (k.length === 1 && /\p{L}/u.test(k)))) {
+        groupInput.focus();
+        setZone('gsearch');
+        if (k !== '/') {
+          groupInput.value = k;
+          runGroupSearch();
+        }
+        return true;
+      }
       if (k === '/' || (k.length === 1 && /\p{L}/u.test(k))) {
         searchInput.focus();
         setZone('search');
@@ -533,7 +600,13 @@ export function liveView(app) {
 
       if (zone === 'groups') {
         switch (k) {
-          case 'ArrowUp': gGrid.move(0, -1); previewGroup(); return true;
+          case 'ArrowUp':
+            if (gGrid.move(0, -1)) previewGroup();
+            else {
+              groupInput.focus();
+              setZone('gsearch');
+            }
+            return true;
           case 'ArrowDown': gGrid.move(0, 1); previewGroup(); return true;
           case 'PageUp': gGrid.page(-1); previewGroup(); return true;
           case 'PageDown': gGrid.page(1); previewGroup(); return true;
@@ -546,6 +619,7 @@ export function liveView(app) {
             else app.actions.manageGroups();
             return true;
           case 'Escape': case 'Backspace':
+            if (clearGroupSearch()) return true;
             if (tv.current) {
               tv.enterWatch();
               return true;

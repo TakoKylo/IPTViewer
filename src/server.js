@@ -16,6 +16,8 @@ import * as stream from './lib/stream.js';
 import { findFfmpeg, checkFfmpeg, killAll } from './lib/transcode.js';
 import * as twitch from './lib/twitch.js';
 import * as sports from './lib/sports.js';
+import * as relay from './lib/relay.js';
+import * as updater from './lib/updater.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(here, 'public');
@@ -114,8 +116,15 @@ route('GET', '/api/state', async () => {
     vlc: !!findVlc(),
     ffmpeg: ff ? { version: ff.version, path: ff.path, h264: !!ff.h264 } : null,
     dataDir: paths.root,
+    version: updater.status().version,
   };
 });
+
+// Updates from GitHub Releases (see lib/updater.js). Installing is done by the desktop app (update:install).
+route('GET', '/api/update', async () => updater.status());
+route('POST', '/api/update/check', async () => updater.check().catch(() => updater.status()));
+route('POST', '/api/update/download', async () => updater.download());
+route('POST', '/api/update/auto', async ({ req }) => updater.setAuto(!!(await readJson(req)).on));
 
 route('GET', '/api/prefs', async () => {
   try {
@@ -315,6 +324,11 @@ route('GET', '/api/sports/match', async ({ q }) => ({
   game: await sports.match({ channel: q.get('channel') || '', group: q.get('group') || '', title: q.get('title') || '', desc: q.get('desc') || '' }),
 }));
 route('GET', '/api/sports/game/:league/:id', async ({ p }) => sports.game(decodeURIComponent(p.league), p.id));
+
+// Watch together relay (TURN) for networks that block direct connections.
+route('GET', '/api/relay', async () => relay.status());
+route('POST', '/api/relay', async ({ req }) => relay.save(await readJson(req)));
+route('GET', '/api/relay/ice', async () => ({ iceServers: await relay.iceServers() }));
 
 // ---------------------------------------------------------------- server
 

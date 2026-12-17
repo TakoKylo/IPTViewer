@@ -54,5 +54,13 @@ export const api = {
   sportsGames: () => req('GET', '/api/sports/games'),
   sportsGame: (league, id) => req('GET', `/api/sports/game/${encodeURIComponent(league)}/${encodeURIComponent(id)}`),
   twitchChannels: (body) => req('POST', '/api/twitch/channels', body),
+
+  relay: () => req('GET', '/api/relay'),
+  saveRelay: (body) => req('POST', '/api/relay', body),
+  relayIce: () => req('GET', '/api/relay/ice'),
+  update: () => req('GET', '/api/update'),
+  checkUpdate: () => req('POST', '/api/update/check', {}),
+  downloadUpdate: () => req('POST', '/api/update/download', {}),
+  autoUpdate: (on) => req('POST', '/api/update/auto', { on }),
   twitchSettings: (body) => req('POST', '/api/twitch/settings', body),
 };

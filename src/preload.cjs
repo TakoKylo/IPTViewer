@@ -1,9 +1,9 @@
 // The app window's only bridge to the desktop side: a short list of calls
-// (web browser stats, Twitch sign-in, window buttons) and events (keys pressed in the browser, window state).
+// (web browser stats, Twitch sign-in, window buttons, restart to update) and events (keys pressed in the browser, window state).
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CALLS = new Set(['web:stats', 'web:update-filters', 'web:clear', 'app:theme', 'twitch:signin', 'twitch:signout',
-  'window:minimize', 'window:maximize', 'window:close', 'window:state']);
+  'window:minimize', 'window:maximize', 'window:close', 'window:state', 'update:install']);
 const EVENTS = new Set(['web:key', 'window:state']);
 
 contextBridge.exposeInMainWorld('native', {

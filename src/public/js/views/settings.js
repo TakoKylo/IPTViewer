@@ -7,6 +7,7 @@ import { api } from '../api.js';
 import * as epg from '../epgcache.js';
 import { viewers, langName, TOP_LANGS } from '../twitch.js';
 import { openMenu } from '../menu.js';
+import { relayWorks } from '../together.js';
 
 
 function fmtDate(ms) {
@@ -507,6 +508,171 @@ export function settingsView(app) {
       rows.length ? h('div', { class: 'reminders' }, rows) : h('p', { class: 'lead', text: 'None. The ad blocker is on for every site.' }));
   }
 
+  // ---------------------------------------------------------------- Watch together (relay)
+
+  let relayState = null; // what /api/relay says: { kind, keyId | urls, username }
+  let relayTab = 'cloudflare';
+
+  function togetherSection() {
+    const w = app.together;
+    const netEl = h('div', { class: 'form-status wt-netline', 'data-row': '' });
+    const showNet = (n) => {
+      if (!n) {
+        netEl.replaceChildren(h('div', { class: 'spinner' }), h('span', { text: 'Checking your network…' }));
+        return;
+      }
+      const strict = n.strict || !n.udp;
+      const again = h('button', { type: 'button', class: 'btn small', text: 'Check again' });
+      again.addEventListener('click', async () => {
+        showNet(null);
+        const r = await w.checkNetwork(true);
+        if (netEl.isConnected) showNet(r);
+        if (netEl.isConnected && netEl.contains(document.activeElement) === false) netEl.querySelector('button')?.focus();
+      });
+      netEl.replaceChildren(
+        h('span', { style: { color: strict ? 'var(--warn)' : 'var(--good)' }, html: icon(strict ? 'alert' : 'check') }),
+        h('span', { class: 'grow', text: !n.udp
+          ? 'Your network blocks the connection checks (UDP), so friends can only reach you through a relay.'
+          : n.strict
+            ? 'Your network is strict (symmetric NAT): friends can only connect to you through a relay.'
+            : 'Your network allows direct connections. A friend on a strict network may still need a relay, yours or theirs.' }),
+        again);
+    };
+    showNet(w.network);
+    if (!w.network) w.checkNetwork().then((n) => netEl.isConnected && showNet(n));
+
+    const body = h('div', { class: 'wt-relay' });
+    const fill = () => {
+      const had = body.contains(document.activeElement);
+      body.replaceChildren(...relayKids(fill));
+      if (had) body.querySelector('.tabs .on, button')?.focus();
+    };
+    if (relayState) fill();
+    else {
+      body.append(h('p', { class: 'lead', text: 'Loading…' }));
+      api.relay().then((r) => {
+        relayState = r;
+        if (body.isConnected) fill();
+      }, (err) => body.replaceChildren(h('div', { class: 'form-status error', text: err.message })));
+    }
+    return sec('together', 'Watch together', 'users',
+      h('h2', { text: 'Watch together' }),
+      h('p', { class: 'lead', text: 'Friends\' apps connect straight to yours. Some networks block that, and then a friend stays on "connecting…". A relay passes the connection along instead. It is only used when a direct connection fails, it can\'t see what you watch (everything stays encrypted between the apps), and only one of you needs one.' }),
+      netEl,
+      body);
+  }
+
+  function relayKids(fill) {
+    const st = relayState || { kind: null };
+    const out = [];
+    if (st.kind) {
+      const result = h('div', { class: 'form-status' });
+      const test = h('button', { type: 'button', class: 'btn small', html: icon('refresh') }, h('span', { text: 'Test' }));
+      test.addEventListener('click', async () => {
+        test.disabled = true;
+        result.className = 'form-status';
+        result.replaceChildren(h('div', { class: 'spinner' }), h('span', { text: 'Asking the relay for an address…' }));
+        try {
+          const ok = await relayWorks((await api.relayIce()).iceServers);
+          result.className = `form-status${ok ? '' : ' error'}`;
+          result.replaceChildren(h('span', { html: icon(ok ? 'check' : 'alert') }), h('span', { text: ok ? 'The relay works.' : 'The relay did not answer. Check its details, or whether a firewall blocks it.' }));
+        } catch (err) {
+          result.className = 'form-status error';
+          result.textContent = err.message;
+        }
+        test.disabled = false;
+      });
+      const remove = h('button', { type: 'button', class: 'btn small danger', html: icon('trash') }, h('span', { text: 'Remove' }));
+      remove.addEventListener('click', async () => {
+        try {
+          relayState = await api.saveRelay({ kind: null });
+          app.toast('Relay removed');
+          app.together.relayChanged();
+        } catch (err) {
+          app.toast(err.message, { error: true });
+        }
+        fill();
+      });
+      out.push(
+        h('div', { class: 'form-status', 'data-row': '' },
+          h('span', { style: { color: 'var(--good)' }, html: icon('check') }),
+          h('span', { class: 'grow', text: st.kind === 'cloudflare' ? `Relay on: Cloudflare (key ${st.keyId})` : `Relay on: ${st.urls.join(', ')}` }),
+          test, remove),
+        result,
+        h('h3', { text: 'Use a different relay' }));
+    }
+    out.push(relayForm(fill));
+    return out;
+  }
+
+  function relayForm(fill) {
+    const status = h('div', { class: 'form-status' });
+    const tabs = [['cloudflare', 'Cloudflare (free)'], ['custom', 'Other TURN server']];
+    const tabBar = h('div', { class: 'tabs', 'data-row': '' }, tabs.map(([id, label]) => h('button', {
+      type: 'button',
+      class: id === relayTab ? 'on' : '',
+      text: label,
+      onclick: () => {
+        relayTab = id;
+        fill();
+      },
+    })));
+    let fields;
+    let extra = null;
+    let read;
+    if (relayTab === 'cloudflare') {
+      const keyId = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false' });
+      const token = h('input', { type: 'password', autocomplete: 'off' });
+      extra = h('button', { type: 'button', class: 'btn', html: icon('external') }, h('span', { text: 'Open Cloudflare' }));
+      extra.addEventListener('click', () => window.open('https://dash.cloudflare.com/', '_blank'));
+      fields = [
+        h('ol', { class: 'wt-steps' },
+          h('li', { text: 'Make a free Cloudflare account (no card needed) and sign in.' }),
+          h('li', { text: 'In the dashboard, open Realtime → TURN Server and create a TURN key.' }),
+          h('li', { text: 'Copy its Turn Token ID and API token into the boxes below, then press Save.' })),
+        h('p', { class: 'hint wt-free', text: 'The free plan includes 1,000 GB a month: about 500 hours of a friend watching through the relay.' }),
+        h('div', { class: 'field-row' },
+          field('Turn Token ID', keyId),
+          field('API token', token, 'Stays on this PC. Friends\' apps never see it.')),
+      ];
+      read = () => ({ kind: 'cloudflare', keyId: keyId.value, token: token.value });
+    } else {
+      const urls = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'turn:relay.example.com:3478' });
+      const user = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false' });
+      const pass = h('input', { type: 'password', autocomplete: 'off' });
+      fields = [
+        field('Address', urls, 'One or more turn: or turns: addresses, separated by spaces.'),
+        h('div', { class: 'field-row' }, field('Username', user), field('Password', pass)),
+      ];
+      read = () => ({ kind: 'custom', urls: urls.value, username: user.value, credential: pass.value });
+    }
+    const submit = h('button', { type: 'submit', class: 'btn primary', html: icon('check') }, h('span', { text: 'Save' }));
+    const form = h('form', { class: 'form', novalidate: true },
+      tabBar,
+      ...fields,
+      h('div', { class: 'form-actions', 'data-row': '', style: { display: 'flex', gap: '0.8rem', alignItems: 'center' } }, submit, extra),
+      status);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+      status.className = 'form-status';
+      status.replaceChildren(h('div', { class: 'spinner' }), h('span', { text: relayTab === 'cloudflare' ? 'Checking the key with Cloudflare…' : 'Saving…' }));
+      try {
+        relayState = await api.saveRelay(read());
+        status.replaceChildren(h('div', { class: 'spinner' }), h('span', { text: 'Testing the relay…' }));
+        const ok = await relayWorks((await api.relayIce()).iceServers);
+        app.toast(ok ? 'Relay saved, and it works' : 'Relay saved, but it did not answer. Use Test to try again.', { error: !ok });
+        app.together.relayChanged();
+        fill();
+      } catch (err) {
+        submit.disabled = false;
+        status.className = 'form-status error';
+        status.replaceChildren(h('span', { html: icon('alert') }), h('span', { text: err.message }));
+      }
+    });
+    return form;
+  }
+
   // ---------------------------------------------------------------- Privacy
 
   function privacySection() {
@@ -525,12 +691,108 @@ export function settingsView(app) {
     return sec('privacy', 'Privacy', 'shield',
       h('h2', { text: 'Privacy' }),
       h('p', { class: 'lead', text: `In private mode nothing you watch or browse is saved. Channels don't go into Recently watched and don't reopen the next time you start the app.${web} Livestreams play without your Twitch account.` }),
-      h('label', { class: 'check' }, privateBox, h('span', {}, 'Private mode', h('small', { text: 'Also in the menu, or press Ctrl+Shift+N. It stays on until you switch it off or close the app.' }))),
+      h('label', { class: 'check' }, privateBox, h('span', {}, 'Private mode', h('small', { text: 'Or press Ctrl+Shift+N anywhere in the app. It stays on until you switch it off or close the app.' }))),
       h('label', { class: 'check' }, always, h('span', {}, 'Always start in private mode', h('small', { text: 'Private mode is on every time IPTViewer opens' }))),
       h('div', { 'data-row': '', style: { display: 'flex', gap: '0.6rem', marginTop: '1rem' } }, clear),
       h('p', { class: 'lead', style: { marginTop: '0.6rem' }, text: app.native
         ? 'Clear what you watched, what you browsed, or everything (including website logins). Favorites, bookmarks, reminders and settings are kept.'
         : 'Clear the list of channels you watched. Favorites, reminders and settings are kept.' }));
+  }
+
+  // ---------------------------------------------------------------- Updates (About)
+
+  /** Release notes as plain lines (GitHub's Markdown without the marks; headings in bold). */
+  const plainNotes = (md) => String(md || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().split('\n').flatMap((l, i) => {
+    const text = l.replace(/^#{1,6}\s*/, '').replace(/^\s*[-*]\s+/, '• ').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+    return [i ? '\n' : '', /^#{1,6}\s/.test(l) ? h('b', { text }) : text];
+  });
+
+  const ago = (t) => {
+    const m = Math.round((Date.now() - t) / 60e3);
+    return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : fmtDate(t);
+  };
+
+  function updatesBlock() {
+    const u = app.updates;
+    const box = h('div', { class: 'upd' });
+    const fill = (st) => {
+      const had = box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+      box.replaceChildren(...updateKids(st));
+      if (had) (box.querySelector(`[data-k="${had}"]`) || box.querySelector('button, input'))?.focus();
+    };
+    const off = app.on('update', (st) => (box.isConnected ? fill(st) : off()));
+    fill(u.state);
+    if (!u.state) u.refresh();
+    return box;
+  }
+
+  function updateKids(st) {
+    const btn = (k, label, ic, fn, primary) => h('button', { type: 'button', class: `btn small${primary ? ' primary' : ''}`, 'data-k': k, html: icon(ic), onclick: fn }, h('span', { text: label }));
+    const u = app.updates;
+    if (!st) return [h('div', { class: 'upd-line' }, h('div', { class: 'spinner' }), h('span', { class: 'upd-text', text: 'Looking for updates…' }))];
+    const v = st.latest?.version;
+    let ic = 'check';
+    let color = 'var(--good)';
+    let title = `IPTViewer ${st.version}`;
+    let sub = '';
+    let subErr = false;
+    const buttons = [];
+    if (st.status === 'checking') {
+      ic = null;
+      sub = 'Looking for a new version…';
+    } else if (st.status === 'downloading') {
+      ic = null;
+      title = `Downloading IPTViewer ${v}…`;
+      sub = `${Math.round((st.progress || 0) * 100)}%`;
+    } else if (st.status === 'ready') {
+      ic = 'download';
+      title = `IPTViewer ${v} is ready`;
+      sub = st.mode === 'installed'
+        ? (st.auto ? 'It installs when you close IPTViewer. Or restart now.' : 'Restart IPTViewer to install it.')
+        : 'Restart to switch to it. The old exe is deleted once it has closed.';
+      if (app.native) buttons.push(btn('restart', 'Restart to update', 'restart', () => u.install(), true));
+    } else if (st.status === 'available') {
+      ic = 'download';
+      color = 'var(--text)';
+      title = `IPTViewer ${v} is out`;
+      if (st.mode === 'source') sub = `You're on ${st.version}, running from the source code. Update it with git pull.`;
+      else if (!st.latest.file) sub = `You're on ${st.version}. Download it from the releases page.`;
+      else {
+        sub = st.error || `You're on ${st.version}.`;
+        subErr = !!st.error;
+        buttons.push(btn('download', st.error ? 'Try again' : 'Download', 'download', () => u.download(), true));
+      }
+    } else if (st.status === 'error') {
+      ic = 'alert';
+      color = 'var(--warn)';
+      sub = `Couldn't look for updates: ${st.error}`;
+      subErr = true;
+    } else if (st.status === 'latest') {
+      title = `IPTViewer ${st.version} is up to date`;
+      sub = `Checked ${ago(st.checkedAt)}`;
+    } else {
+      sub = 'Looks for new versions a little after it starts, then every 6 hours.';
+    }
+    if (!['checking', 'downloading'].includes(st.status)) buttons.push(btn('check', 'Check now', 'refresh', () => u.check()));
+    if (st.latest) buttons.push(btn('notes', 'What\'s new', 'external', () => window.open(st.latest.url)));
+    buttons.push(btn('releases', 'All releases', 'external', () => window.open(st.releasesUrl)));
+
+    const kids = [h('div', { class: 'upd-line', 'data-row': '' },
+      ic ? h('span', { class: 'upd-ic', style: { color }, html: icon(ic) }) : h('div', { class: 'spinner' }),
+      h('div', { class: 'upd-text' }, h('b', { text: title }), sub ? h('small', { class: subErr ? 'error' : '', text: sub }) : null),
+      ...buttons)];
+    if (st.status === 'downloading') kids.push(h('div', { class: 'upd-bar' }, h('div', { style: { width: `${Math.round((st.progress || 0) * 100)}%` } })));
+    if (st.latest?.notes && st.status !== 'latest') {
+      kids.push(h('div', { class: 'upd-notes' }, h('h4', { text: `What's new in ${v}` }), ...plainNotes(st.latest.notes)));
+    }
+    if (st.mode !== 'source') {
+      const auto = h('input', { type: 'checkbox', checked: st.auto, 'data-k': 'auto' });
+      auto.addEventListener('change', () => u.setAuto(auto.checked));
+      kids.push(h('label', { class: 'check' }, auto, h('span', {}, 'Update automatically', h('small', { text: st.mode === 'installed'
+        ? 'New versions download in the background and install when you close IPTViewer.'
+        : 'New versions download next to this exe. Restart to switch to them; the old exe is then deleted.' }))));
+    }
+    return kids;
   }
 
   // ---------------------------------------------------------------- Appearance
@@ -670,12 +932,14 @@ export function settingsView(app) {
       app.source ? channelsSection() : null,
       app.source ? (twSecEl = twitchSection()) : null,
       webSection(),
+      togetherSection(),
       privacySection(),
       app.source ? guideSection() : null,
       sec('keys', 'Remote & keyboard', 'keyboard', h('h2', { text: 'Remote & keyboard' }),
         ...KEYS.map(([title, keys]) => h('div', {}, h('h3', { text: title }), h('div', { class: 'keys' }, keys.map(([k, d]) => h('div', {}, h('span', { text: d }), h('kbd', { text: k }))))))),
-      sec('about', 'About', 'info',
+      sec('about', 'About & updates', 'info',
         h('h2', { text: 'About' }),
+        updatesBlock(),
         h('p', { class: 'lead', text: app.state.vlc
           ? 'VLC is installed: channels that won\'t play here can be opened in VLC from the error screen.'
           : 'Tip: install VLC media player to get an "Open in VLC" option for channels the built-in player cannot decode.' }),

@@ -10,7 +10,7 @@ TV-style interface you can drive entirely from the keyboard or a remote.
   Pause, skip back and forward, or jump back to live.
 - **Reminders**: pick a future programme in the guide and choose *Remind me*. The app asks whether to switch a minute before it starts.
 - **Search**: type to search channel names *and* what's on over the next 30 hours.
-- **Groups**: hide groups you never watch and reorder the rest (Settings → Manage groups, or hold OK on a group).
+- **Groups**: search them, hide groups you never watch and reorder the rest (Settings → Manage groups, or hold OK on a group).
 - Favorites (with your own order), recently watched, channel-number entry, and previous channel.
 - Picture size (fit / fill / stretch), picture-in-picture, sleep timer, and volume and mute that are remembered.
   The channel keeps playing in a corner player while you're in Settings.
@@ -19,17 +19,39 @@ TV-style interface you can drive entirely from the keyboard or a remote.
   Twitch's top 100 live channels are listed below your own.
 - **Game stats**: on sports channels, a panel beside the picture with the live score, team and player stats, and play-by-play.
 - **Web**: a built-in browser for sites like YouTube, with an ad blocker, usable with a remote.
+- **Watch together**: share what you're watching with friends who also have IPTViewer, with chat, reactions and voice.
+  Anyone in the room can change the channel.
 - **Private mode** and **Clear history** for the whole app: watch and browse without leaving a trace.
 - **Jet black or white**: a dark theme (the default), a light theme, or one that follows Windows.
+- **Updates by itself** from this project's [Releases page](https://github.com/TakoKylo/IPTViewer/releases).
 
 ## Install
 
-Run `dist\IPTViewer-Setup-1.4.4.exe`, or use `dist\IPTViewer-Portable-1.4.4.exe`, which runs without installing.
+Download the newest version from the [Releases page](https://github.com/TakoKylo/IPTViewer/releases/latest):
+
+- `IPTViewer-Setup-<version>.exe` installs IPTViewer (Start menu and desktop shortcuts) and updates it by itself.
+- `IPTViewer-Portable-<version>.exe` runs without installing, from any folder (a USB stick, for example).
+
+If you build it yourself, the same two files are in `dist\`.
 
 The app isn't code-signed, so Windows SmartScreen may show "Windows protected your PC".
 Click **More info → Run anyway**.
 
 On first launch, enter the details from your IPTV provider.
+
+## Updates
+
+IPTViewer looks for a new version on the Releases page a little after it starts, then every 6 hours.
+Settings → **About & updates** shows what it found, with **Check now** and the release notes.
+
+- **Installed copy**: a new version downloads in the background and installs when you close IPTViewer.
+  To switch right away, press **Restart to update** at the top of the window (next to the window buttons).
+- **Portable copy**: the new exe downloads into the same folder as the one you're running.
+  **Restart to update** starts it and deletes the old exe once it has closed.
+- Turn off **Update automatically** to be asked first: **Update available** appears at the top instead, and nothing downloads until you press **Download**.
+
+Each download is checked against the size and SHA-256 fingerprint GitHub lists for the file before it is used.
+IPTViewer only sends GitHub the usual request for the latest release (no account, nothing about what you watch).
 
 ## Channels that need converting (Dolby audio, MPEG-2)
 
@@ -104,9 +126,58 @@ Ads and trackers are blocked with the EasyList / EasyPrivacy filter lists (the s
 - Sites that need copy protection (Netflix, Disney+, Prime Video and similar) can't play here.
   Google may refuse to sign you in from an embedded browser; YouTube works without signing in.
 
+## Watch together
+
+**Watch together** (the people icon in the menu) lets friends who also have IPTViewer watch what you're watching.
+
+1. Play a channel, open **Watch together** and choose **Start a room**. You get a code like `ABCD-EFGH-JKLM`.
+   **Copy invite** puts it on the clipboard to send to your friends.
+2. Your friends open **Watch together**, type the code under **Join a room** and press **Join**.
+   Your picture and sound appear on their screens.
+3. Change channel as usual: everyone sees the new one. Your friends can change it too, with ↑ ↓ or OK on your picture.
+   That plays the channel on your app, from your subscription.
+
+In the room you can chat, send reactions that float over the picture, and talk (**Talk** turns on your microphone).
+In full screen, **T** shows or hides the people and chat beside the picture, **/** starts a message and **E** sends a reaction.
+Anyone can press **Share my picture** to take over: the last person to share is the one everybody sees.
+
+How it works:
+
+- The apps connect straight to each other (WebRTC). There is no IPTViewer server.
+  Two free public relays (EMQX and HiveMQ) only help the apps find each other. Everything sent through them is encrypted with a key made from the room code, so the relays can't read it.
+- Anyone with the code can join. Make a new room for new people.
+- Sharing uploads about 4.5 Mb/s for each friend watching, so it suits a few friends, not a crowd.
+- Some networks block direct connections (see below).
+- The Web section isn't shared. While you're in it your friends see no picture; play a channel again to carry on.
+- Everyone needs IPTViewer 1.5.0 or newer. Setting up a relay (below) needs 1.5.1.
+  From 1.5.2 on, IPTViewer updates itself, so everyone keeps up with new versions.
+
+### If a friend stays on "connecting…"
+
+Some networks block direct connections between apps: many home routers with strict NAT, work and school networks, mobile hotspots.
+Settings → **Watch together** checks yours. If it says your network is strict, or the room says a friend can't connect, the apps need a **relay** to pass the connection along.
+Only one of you needs one: whoever sets it up can connect to anyone.
+
+The relay is only used when a direct connection fails. It can't see what you watch, because everything stays encrypted between the apps.
+
+**Cloudflare (free, no card needed)**
+
+1. Make a Cloudflare account at dash.cloudflare.com and sign in (**Open Cloudflare** in Settings takes you there).
+2. In the dashboard open **Realtime → TURN Server** and create a TURN key.
+3. Copy its **Turn Token ID** and **API token** into Settings → Watch together and press **Save**. IPTViewer tries the key before keeping it.
+
+The free plan includes 1,000 GB a month, about 500 hours of a friend watching through the relay.
+The key stays on your PC (in `config.json`, not in your settings). Friends' apps only get a login that expires after a day.
+
+**Other TURN server**
+
+If you run your own relay (coturn, for example) or have a paid one, choose **Other TURN server** and fill in its address (`turn:` or `turns:`), username and password. **Test** checks that it answers.
+
+Once a relay is saved, the room starts again with anyone who hasn't connected yet. You don't need to leave and rejoin.
+
 ## Private mode and history
 
-Turn on **Private mode** from the menu (the hat-and-glasses icon), with **Ctrl+Shift+N**, or in Settings → Privacy.
+Turn on **Private mode** in **Settings → Privacy**, or with **Ctrl+Shift+N** anywhere in the app.
 A purple *Private* badge shows next to the clock, and on the channel banner in full screen.
 
 While it's on:
@@ -162,7 +233,7 @@ Press **?** or **F1** in the app for the full list.
 | Hold OK / right-click | Channel options: favorite, catch-up, start over, convert, copy link… |
 | ← / Esc | Back · open the menu |
 | 0–9 | Jump to a channel number |
-| Type letters | Search channels and programmes |
+| Type letters | Search channels and programmes (in the group list: search groups) |
 | [ ] | Change group in the TV Guide |
 | Ctrl+Shift+N | Private mode on / off |
 
@@ -182,13 +253,24 @@ Press **?** or **F1** in the app for the full list.
 | M · + · − | Mute · volume |
 | F | Add / remove favorite |
 | G | TV Guide |
-| T | Livestreams: chat on / off · sports: game stats (next page, then off) |
+| T | Livestreams: chat on / off · sports: game stats (next page, then off) · in a room: people and chat |
 | Q | Livestreams: quality |
 | Esc | Leave full screen |
 
 **While watching catch-up**: ← → skip 1 minute, PgUp / PgDn skip 10 minutes forward / back, OK pauses, L goes back to live.
 
 Media keys (play/pause, next/previous track) also work, and the mouse shows an on-screen control bar.
+
+### Watch together
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ | On a friend's picture: ask their app to change channel |
+| OK | On a friend's picture: pick a channel for everyone |
+| T | People and chat beside the picture, on / off |
+| / | Type a message (Esc to stop typing) |
+| E | Send a reaction |
+| Hold OK | Room options: microphone, stop watching, leave |
 
 ### In Web
 
@@ -208,6 +290,7 @@ Media keys (play/pause, next/previous track) also work, and the mouse shows an o
 - Errors are logged to `%APPDATA%\IPTViewer\logs\main.log`. A provider dropping a connection no longer shows a crash dialog.
 - Streams go through a small built-in proxy on `127.0.0.1`. It only accepts requests from the app itself.
 - If a channel still won't play, the error screen offers **Open in VLC** (if installed) and **Copy link**.
+- Watch together asks Windows for the microphone only when you press **Talk**. If it can't use it, allow it in Windows Settings → Privacy & security → Microphone.
 - If you sign in with Twitch, its sign-in token is stored in `%APPDATA%\IPTViewer\config.json`. Sign out in Settings → Livestreams to remove it.
 
 ## Development
@@ -218,10 +301,18 @@ npm start              # run the app
 npm run build          # build installer + portable exe into dist/
 npm run icons          # regenerate the app icon
 npm run server         # run only the internal server (debugging) on http://127.0.0.1:8732
+npm run release        # publish the built exes as a GitHub release (see below)
 ```
+
+Making a release (needs the GitHub CLI, `gh`, signed in):
+
+1. Raise `version` in `package.json` and add a `## <version>` section to `CHANGELOG.md`. That section becomes the release notes the app shows.
+2. `npm run build`, then commit and push.
+3. `npm run release`. It checks that the exes match the version, the changes are committed and pushed, and that the version isn't published yet,
+   then creates the release `v<version>` with the Setup and Portable exes. Installed apps find it within 6 hours.
 
 Source layout:
 
 - `src/electron-main.js`: the desktop window. `src/web-main.js`: the Web section's browser session, ad blocker and Twitch sign-in.
-- `src/server.js` and `src/lib/`: playlists, guide, catch-up, the stream proxy, ffmpeg conversion (`transcode.js`) and Twitch (`twitch.js`).
+- `src/server.js` and `src/lib/`: playlists, guide, catch-up, the stream proxy, ffmpeg conversion (`transcode.js`), Twitch (`twitch.js`), the Watch together relay (`relay.js`) and updates (`updater.js`).
 - `src/public/`: the interface.

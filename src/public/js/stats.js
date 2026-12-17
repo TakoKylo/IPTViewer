@@ -358,7 +358,7 @@ export function createStats(app) {
 
     /** The game known for a channel right now (for the banner), without asking anyone. */
     gameFor(item) {
-      if (!item || item.tw) return null;
+      if (!item || item.tw || item.room) return null;
       const pick = picked.get(item.id);
       const g = pick && pick.until > Date.now() ? pick.game : detected.get(detectKey(item)) || null;
       // The panel's copy is fresher than the one from when the game was found.
@@ -372,7 +372,7 @@ export function createStats(app) {
     async sync() {
       const seq = ++syncSeq;
       const it = app.tv.current;
-      if (!app.tv.watching || !it || it.tw) {
+      if (!app.tv.watching || !it || it.tw || it.room) {
         forced = false;
         return hide();
       }
@@ -385,6 +385,7 @@ export function createStats(app) {
       app.emit('stats-game', { item: it, game });
       if (!app.tv.watching) return hide();
       if (!prefs.ui('stats', false) && !forced) return hide();
+      if (app.together?.panelShown) return hide(); // the Watch together panel has the side for now
       if (!game) {
         if (!forced) return hide(); // channels without a game stay full width
         if (shown?.key !== 'pick' || shown.itemId !== it.id) showPicker(it);
@@ -401,6 +402,7 @@ export function createStats(app) {
       if (!stats.open) {
         prefs.setUi('stats', true);
         forced = true;
+        if (app.together?.panelShown) app.together.togglePanel(false); // one side panel at a time
         stats.sync();
         return;
       }
@@ -428,6 +430,7 @@ export function createStats(app) {
       prefs.setUi('stats', true);
       forced = true;
       shown = null;
+      if (app.together?.panelShown) app.together.togglePanel(false);
       if (!app.tv.watching && app.tv.current?.id === item.id) app.tv.enterWatch();
       stats.sync();
       app.emit('stats-toggle');

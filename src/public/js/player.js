@@ -123,6 +123,49 @@ export class Player extends EventTarget {
     this._open();
   }
 
+  /**
+   * Show a picture that arrives as a MediaStream (Watch together: what a friend is sharing).
+   * No downloading, formats or ffmpeg: the sharer's app already decoded it.
+   */
+  playStream({ item, stream }) {
+    const seq = ++this.seq;
+    clearTimeout(this.pauseTimer);
+    this._teardown();
+    this.cur = { kind: 'remote', item, stream, formats: [null], fi: 0, retries: 0, ok: false, compat: false, audioOnly: false };
+    this.info = {};
+    this._set('loading', item.room?.by ? `Waiting for ${item.room.by}'s picture…` : '');
+    this._emitInfo();
+    const v = this.v;
+    v.srcObject = stream;
+    // The sharer pausing or switching channel mutes the video for a moment.
+    const c = this.cur;
+    const onMute = () => {
+      if (seq === this.seq && this.cur === c && c.ok && !c.paused && !c.audioOnly) this._set('buffering');
+    };
+    const onUnmute = () => {
+      if (seq === this.seq && this.cur === c && this.state === 'buffering') this._set('playing');
+    };
+    for (const t of stream.getVideoTracks()) {
+      t.addEventListener('mute', onMute);
+      t.addEventListener('unmute', onUnmute);
+    }
+    this.engine = {
+      type: 'remote',
+      destroy: () => {
+        for (const t of stream.getVideoTracks()) {
+          t.removeEventListener('mute', onMute);
+          t.removeEventListener('unmute', onUnmute);
+        }
+      },
+    };
+    v.play()?.catch((err) => {
+      if (seq !== this.seq || err.name !== 'NotAllowedError') return;
+      v.muted = true;
+      this.dispatchEvent(new CustomEvent('muted-autoplay'));
+      v.play().catch(() => {});
+    });
+  }
+
   async _open() {
     const seq = ++this.seq;
     const c = this.cur;
@@ -157,6 +200,7 @@ export class Player extends EventTarget {
   retry() {
     const c = this.cur;
     if (!c) return;
+    if (c.kind === 'remote') return this.playStream({ item: c.item, stream: c.stream });
     c.retries = 0;
     c.ok = false;
     c.fi = 0;
@@ -179,6 +223,10 @@ export class Player extends EventTarget {
     if (c.paused) {
       c.paused = false;
       clearTimeout(this.pauseTimer);
+      if (c.kind === 'remote') {
+        this.v.play().catch(() => {});
+        return;
+      }
       if (c.closed) {
         c.closed = false;
         if (c.kind === 'catchup') c.offset = c.pausedAt;
@@ -195,6 +243,7 @@ export class Player extends EventTarget {
     c.pausedAt = this.position();
     this.v.pause();
     this._set('paused');
+    if (c.kind === 'remote') return; // a shared picture just stops on screen; nothing to download
     this.pauseTimer = setTimeout(() => {
       if (this.cur !== c || !c.paused) return;
       this.seq++;
@@ -370,7 +419,7 @@ export class Player extends EventTarget {
     const seq = this.seq;
     setTimeout(() => {
       if (seq !== this.seq || this.cur !== c || this.v.videoWidth > 0) return;
-      if (!c.compat && this.compatAvailable) this._error('', { novideo: true });
+      if (!c.compat && this.compatAvailable && c.kind !== 'remote') this._error('', { novideo: true });
       else {
         c.audioOnly = true;
         this.dispatchEvent(new CustomEvent('audio-only', { detail: { item: c.item } }));
@@ -381,6 +430,10 @@ export class Player extends EventTarget {
   _error(msg, { codec = false, novideo = false, open = false } = {}) {
     const c = this.cur;
     if (!c) return;
+    if (c.kind === 'remote') {
+      this._set('error', msg || 'The shared picture stopped.');
+      return;
+    }
     // Built-in decoders can't play it: run it through ffmpeg instead.
     if ((codec || novideo) && !c.compat && this.compatAvailable && !c.item.tw) {
       c.compat = true;
@@ -435,7 +488,7 @@ export class Player extends EventTarget {
 
   _watchdog() {
     const c = this.cur;
-    if (!c || !c.ok || c.paused || this.v.paused || this.state === 'error' || this.state === 'loading') {
+    if (!c || c.kind === 'remote' || !c.ok || c.paused || this.v.paused || this.state === 'error' || this.state === 'loading') {
       this.lastT = null;
       this.stall = 0;
       return;
@@ -460,6 +513,7 @@ export class Player extends EventTarget {
       this.engine = null;
       e.destroy();
     }
+    this.v.srcObject = null;
     this.v.removeAttribute('src');
     try {
       this.v.load();

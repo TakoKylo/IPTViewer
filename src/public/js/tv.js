@@ -59,6 +59,8 @@ export function createTV(app) {
   // The button just opens / closes; the pages have their own tabs for the mouse.
   const statsBtn = btn('stats', 'Game stats (T)', () => (app.stats.open ? app.stats.close() : app.stats.toggle()));
   const qualityBtn = btn('quality', 'Quality (Q)', () => app.actions.qualityMenu());
+  const roomBtn = btn('users', 'Watch together: people and chat (T)', () => app.together?.togglePanel());
+  const reactBtn = btn('smile', 'React (E)', () => app.together?.reactMenu());
   const bar = h('div', { class: 'watch-bar' },
     h('button', { class: 'wb-btn text', html: `${icon('back')}<span>Back</span>`, title: 'Leave full screen (Esc)', onclick: (e) => { e.stopPropagation(); tv.exitWatch(); } }),
     h('div', { class: 'wb-spacer' }),
@@ -71,6 +73,8 @@ export function createTV(app) {
     muteBtn,
     volRange,
     h('div', { class: 'wb-sep' }),
+    roomBtn,
+    reactBtn,
     chatBtn,
     statsBtn,
     qualityBtn,
@@ -88,9 +92,13 @@ export function createTV(app) {
     muteBtn.innerHTML = icon(video.muted || video.volume === 0 ? 'mute' : 'volume');
     volRange.value = String(Math.round((video.muted ? 0 : video.volume) * 100));
     liveBtn.style.display = tv.mode === 'catchup' ? '' : 'none';
+    const inRoom = !!app.together?.inRoom;
+    roomBtn.style.display = inRoom ? '' : 'none';
+    roomBtn.classList.toggle('on', !!app.together?.panelShown);
+    reactBtn.style.display = inRoom ? '' : 'none';
     chatBtn.style.display = tv.current?.tw ? '' : 'none';
     chatBtn.classList.toggle('on', app.chat?.open);
-    statsBtn.style.display = tv.current && !tv.current.tw ? '' : 'none';
+    statsBtn.style.display = tv.current && !tv.current.tw && !tv.current.room ? '' : 'none';
     statsBtn.classList.toggle('on', !!app.stats?.open);
     qualityBtn.style.display = player.levels().length > 1 ? '' : 'none';
   }
@@ -119,7 +127,7 @@ export function createTV(app) {
     if (!it) return;
     const box = logoBox('logo-box');
     setLogo(box, it.logo, it.name);
-    const fav = prefs.isFav(app.source.id, it.id);
+    const fav = !it.room && app.source && prefs.isFav(app.source.id, it.id);
     const name = h('div', { class: 'osd-name' },
       h('span', { class: 'ellipsis', text: it.name }),
       fav ? h('span', { class: 'fav-star', html: icon('star') }) : null,
@@ -128,14 +136,22 @@ export function createTV(app) {
     const main = h('div', { class: 'osd-main' }, name);
     const add = (...kids) => main.append(...kids.filter(Boolean));
 
-    if (it.tw) {
+    if (it.room) {
+      const n = it.room.now;
+      add(
+        h('div', { class: 'osd-now' },
+          h('span', { class: 'badge together', html: `${icon('users')}Together` }),
+          h('span', { class: 'ellipsis', text: n?.catchup || n?.title || it.name })),
+        h('div', { class: 'osd-next ellipsis', text: [`Shared by ${it.room.by}`, n?.game, n?.paused ? 'Paused' : ''].filter(Boolean).join(' · ') }),
+        h('div', { class: 'osd-hint', text: '↑ ↓ change channel · OK pick a channel · T people and chat · E react · / type' }));
+    } else if (it.tw) {
       const t = it.tw;
       add(
         h('div', { class: 'osd-now' },
           t.live ? h('span', { class: 'badge', text: 'Live' }) : h('span', { class: 'badge soft', text: 'Offline' }),
           h('span', { class: 'ellipsis', text: t.live ? t.title || it.name : 'This channel is offline right now' })),
         t.live ? h('div', { class: 'osd-next ellipsis', text: [t.game, twStats(it)].filter(Boolean).join(' · ') }) : null,
-        h('div', { class: 'osd-hint', text: `OK channel list · ↑ ↓ change channel · T chat${player.levels().length > 1 ? ' · Q quality' : ''} · Hold OK for options` }));
+        h('div', { class: 'osd-hint', text: `OK channel list · ↑ ↓ change channel · T ${app.together?.inRoom ? 'room' : 'chat'}${player.levels().length > 1 ? ' · Q quality' : ''} · Hold OK for options` }));
     } else if (tv.mode === 'catchup' && tv.prog) {
       const p = tv.prog;
       const dur = p[1] - p[0];
@@ -179,7 +195,8 @@ export function createTV(app) {
         for (const p of (later || []).slice(0, 3)) add(h('div', { class: 'osd-next ellipsis', text: `${fmtTime(p[0])}  ${p[2]}` }));
       }
       const canRestart = it.arch && app.source?.type === 'xtream' && now;
-      add(h('div', { class: 'osd-hint', text: `OK channel list · ↑ ↓ change channel · → more info${game ? ' · T game stats' : ''}${canRestart ? ' · R start over · C catch-up' : ''} · Hold OK for options` }));
+      const tHint = app.together?.inRoom ? ' · T room · E react' : game ? ' · T game stats' : '';
+      add(h('div', { class: 'osd-hint', text: `OK channel list · ↑ ↓ change channel · → more info${tHint}${canRestart ? ' · R start over · C catch-up' : ''} · Hold OK for options` }));
     }
     osd.classList.toggle('expanded', expanded);
     osd.replaceChildren(
@@ -196,6 +213,25 @@ export function createTV(app) {
     longPress: true,
     onKey(e) {
       const k = e.key;
+      if (app.together?.typing) return false; // typing a room message
+      const room = tv.current?.room;
+      if (app.together?.inRoom) {
+        switch (k) {
+          case 't': case 'T': app.together.togglePanel(); return true;
+          case 'e': case 'E': app.together.reactMenu(); return true;
+          case '/': app.together.focusInput(); return true;
+          default:
+        }
+      }
+      if (room) {
+        switch (k) {
+          case 'ArrowLeft': tv.showList(); return true;
+          case 'f': case 'F': case 'r': case 'R': case 'c': case 'C': case 'q': case 'Q': case 'l': case 'L':
+            app.toast(`This is ${room.by}'s picture: those keys work on your own channels.`);
+            return true;
+          default:
+        }
+      }
       if (/^\d$/.test(k)) {
         tv.digit(k);
         return true;
@@ -272,8 +308,12 @@ export function createTV(app) {
   function mediaMeta() {
     if (!('mediaSession' in navigator) || !tv.current) return;
     const it = tv.current;
-    const prog = tv.mode === 'catchup' ? tv.prog : epg.nowNext(epg.get(it.id)).now;
+    const prog = it.room ? null : tv.mode === 'catchup' ? tv.prog : epg.nowNext(epg.get(it.id)).now;
     try {
+      if (it.room) {
+        navigator.mediaSession.metadata = new MediaMetadata({ title: it.room.now?.title || it.name, artist: `${it.name} · ${it.room.by}`, album: 'Watch together', artwork: it.logo ? [{ src: it.logo }] : [] });
+        return;
+      }
       navigator.mediaSession.metadata = new MediaMetadata({
         title: it.tw ? it.tw.title || it.name : prog ? prog[2] : it.name,
         artist: it.name,
@@ -304,12 +344,12 @@ export function createTV(app) {
   }
   player.addEventListener('compat', (e) => {
     const { item, info, reason } = e.detail;
-    if (!app.source || reason === 'start') return;
+    if (!app.source || reason === 'start' || item.room) return;
     learnMode(item.id, reason === 'novideo' && info.videoMode === 'none' ? 'audio' : 'compat');
     if (reason === 'codec' || info.videoMode === 'encode') app.toast(app.private ? 'This channel needed converting to play.' : 'This channel needed converting to play. It will open this way from now on.');
   });
   player.addEventListener('audio-only', (e) => {
-    if (app.source) learnMode(e.detail.item.id, 'audio');
+    if (app.source && !e.detail.item.room) learnMode(e.detail.item.id, 'audio');
     app.emit('player-render');
   });
   setInterval(() => {
@@ -339,8 +379,9 @@ export function createTV(app) {
     prog: null,
 
     play(item, list) {
+      if (item?.room) return playRoom(item);
       if (!item || !app.source) return;
-      if (tv.current && tv.current.id !== item.id) tv.previous = tv.current;
+      if (tv.current && tv.current.id !== item.id && !tv.current.room) tv.previous = tv.current;
       tv.current = item;
       tv.mode = 'live';
       tv.prog = null;
@@ -367,8 +408,8 @@ export function createTV(app) {
 
     /** Replay a programme from the archive. offset = ms from the programme start. */
     playCatchup(item, prog, offset = 0) {
-      if (!item || !prog || !app.source) return;
-      if (tv.current && tv.current.id !== item.id) tv.previous = tv.current;
+      if (!item || !prog || !app.source || item.room) return;
+      if (tv.current && tv.current.id !== item.id && !tv.current.room) tv.previous = tv.current;
       tv.current = item;
       tv.mode = 'catchup';
       tv.prog = prog;
@@ -383,6 +424,7 @@ export function createTV(app) {
     /** Restart the programme that is on now (channels with catch-up). */
     startOver(item = tv.current) {
       if (!item) return;
+      if (item.room) return app.toast('A friend\'s picture cannot start over.');
       if (item.tw) return app.toast('Livestreams cannot start over here. Open the channel on twitch.tv (hold OK) to rewind.');
       if (!item.arch || app.source?.type !== 'xtream') return app.toast('This channel has no catch-up, so it cannot start over.');
       const { now } = epg.nowNext(epg.get(item.id));
@@ -422,6 +464,7 @@ export function createTV(app) {
     },
 
     zap(dir) {
+      if (tv.current?.room) return app.together.zap(dir);
       const list = tv.list.length ? tv.list : app.liveList('__all');
       if (!list.length) return;
       const i = list.findIndex((x) => x.id === tv.current?.id);
@@ -446,6 +489,7 @@ export function createTV(app) {
       tv.watching = true;
       body.classList.add('mode-watch');
       app.pushLayer(watchLayer);
+      app.together?.sync();
       app.chat.sync();
       app.stats.sync();
       app.layoutStage();
@@ -459,6 +503,7 @@ export function createTV(app) {
       overlay?.close();
       body.classList.remove('mode-watch');
       osd.classList.remove('show');
+      app.together?.sync();
       app.chat.sync();
       app.popLayer(watchLayer);
       app.layoutStage();
@@ -468,6 +513,7 @@ export function createTV(app) {
     showList(opts) {
       if (!tv.watching) return;
       osd.classList.remove('show');
+      if (tv.current?.room) return app.together.picker();
       overlay = openChannelOverlay(app, opts);
     },
 
@@ -482,6 +528,17 @@ export function createTV(app) {
       }, ms);
     },
 
+    /** The shared picture's channel / programme changed (Watch together). */
+    refreshBanner() {
+      mediaMeta();
+      syncBar();
+      if (tv.watching && osd.classList.contains('show')) renderBanner();
+    },
+
+    syncBar() {
+      syncBar();
+    },
+
     /** → / i: show the banner, press again for the description and what's on later. */
     info() {
       if (osd.classList.contains('show')) expanded = !expanded;
@@ -494,6 +551,7 @@ export function createTV(app) {
       if (!tv.current.tw.live) return app.toast('The channel is offline.');
       const on = !app.chat.open;
       prefs.setUi('chat', on);
+      if (on && app.together?.panelShown) app.together.togglePanel(false); // one side panel at a time
       app.chat.sync();
       syncBar();
       if (tv.watching) tv.banner(3000);
@@ -501,6 +559,7 @@ export function createTV(app) {
 
     toggleFav(item = tv.current) {
       if (!item) return;
+      if (item.room) return app.toast(`This is ${item.room.by}'s picture, so it can't be a favorite.`);
       const on = prefs.toggleFav(app.source.id, item.id);
       // A channel from Twitch's top list joins your Livestreams too, so the favorite stays when it drops out of the top.
       if (on && item.tw?.top) {
@@ -613,6 +672,21 @@ export function createTV(app) {
       app.emit('jump', item);
     },
   };
+
+  /** A friend's picture in a Watch together room (a WebRTC stream, not a channel of ours). */
+  function playRoom(item) {
+    if (tv.current && !tv.current.room) tv.previous = tv.current;
+    tv.current = item;
+    tv.mode = 'live';
+    tv.prog = null;
+    clearSeek();
+    player.playStream({ item, stream: item.room.stream });
+    mediaMeta();
+    if (tv.watching) tv.banner();
+    app.chat.sync();
+    syncBar();
+    app.emit('channel', item);
+  }
 
   function clearSeek() {
     clearTimeout(seekTimer);

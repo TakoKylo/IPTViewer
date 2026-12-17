@@ -12,7 +12,10 @@ import { liveView } from './views/live.js';
 import { guideView } from './views/guide.js';
 import { webView } from './views/web.js';
 import { settingsView } from './views/settings.js';
+import { togetherView } from './views/together.js';
+import { createTogether } from './together.js';
 import { createStats } from './stats.js';
+import { createUpdates } from './updates.js';
 
 const body = document.body;
 const video = $('#video');
@@ -21,14 +24,14 @@ const MENU = [
   { id: 'live', label: 'Live TV', icon: 'tv' },
   { id: 'guide', label: 'TV Guide', icon: 'guide' },
   { id: 'web', label: 'Web', icon: 'globe' },
+  { id: 'together', label: 'Watch together', icon: 'users' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
-  // Not a view: switches private mode on or off.
-  { id: 'private', label: 'Private mode', icon: 'incognito', action: () => app.togglePrivate() },
 ];
 const VIEWS = {
   live: liveView,
   guide: guideView,
   web: webView,
+  together: togetherView,
   settings: settingsView,
 };
 const TWITCH_GROUP = { id: '__twitch', name: 'Livestreams' }; // Twitch channels
@@ -196,7 +199,7 @@ export const app = {
   },
 
   showView(id, opts = {}) {
-    if (!app.source && id !== 'settings' && id !== 'web') id = 'settings';
+    if (!app.source && !['settings', 'web', 'together'].includes(id)) id = 'settings';
     app.closeRail();
     if (app.viewId === id && !opts.force) {
       app.view?.focus?.();
@@ -205,9 +208,10 @@ export const app = {
     while (app.layers.length) app.popLayer(app.layers.at(-1));
     app.view?.unmount?.();
     $('#view').replaceChildren();
-    // Settings keeps the channel playing in a small corner player; other views free the provider connection.
-    if (id !== 'live' && id !== 'guide' && id !== 'settings') app.tv.stop();
-    if (id === 'live' || id === 'guide') app.watchView = id;
+    // Settings keeps the channel playing in a small corner player, Watch together shows it;
+    // the Web section frees the provider connection.
+    if (!['live', 'guide', 'settings', 'together'].includes(id)) app.tv.stop();
+    if (id === 'live' || id === 'guide' || id === 'together') app.watchView = id;
     app.viewId = id;
     body.dataset.view = id;
     app.view = VIEWS[id](app);
@@ -252,7 +256,7 @@ export const app = {
     const inSettings = app.viewId === 'settings' && !!app.tv.current && !app.tv.watching;
     const mini = inSettings && !document.pictureInPictureElement;
     body.classList.toggle('mini-player', mini);
-    stage.title = mini ? `Back to ${app.watchView === 'guide' ? 'the TV Guide' : 'Live TV'}` : '';
+    stage.title = mini ? `Back to ${{ guide: 'the TV Guide', together: 'Watch together' }[app.watchView] || 'Live TV'}` : '';
     if (body.classList.contains('mode-watch')) {
       stage.classList.remove('hidden');
       return;
@@ -272,7 +276,8 @@ export const app = {
       return;
     }
     const slot = document.querySelector('#view .preview-slot');
-    if (!slot) {
+    // Watch together shows its own message in the empty slot until a picture plays.
+    if (!slot || (app.viewId === 'together' && !app.tv.current)) {
       stage.classList.add('hidden');
       return;
     }
@@ -361,7 +366,6 @@ export const app = {
     api.privateMode = on;
     body.classList.toggle('private', on);
     app.tv.previous = null; // "previous channel" never crosses between private and normal watching
-    syncPrivateItem();
     app.emit('private', on);
     if (!quiet) {
       app.toast(on ? 'Private mode on: nothing you watch or browse is saved' : 'Private mode off. Private browsing data was deleted.', { ms: 3500 });
@@ -423,6 +427,12 @@ app.actions = createActions(app);
 app.twitch = createTwitch(app);
 app.chat = createChat(app);
 app.stats = createStats(app);
+app.together = createTogether(app);
+app.updates = createUpdates(app);
+// A dot on Watch together in the side menu while you're in a room.
+app.on('together', () => {
+  document.querySelector('.rail-item[data-id="together"]')?.classList.toggle('in-room', app.together.inRoom);
+});
 
 // Keys pressed inside a web page that belong to the app (Esc, Ctrl+L, Ctrl+Shift+N, mouse back/forward).
 app.native?.on('web:key', (d) => {
@@ -451,13 +461,12 @@ function renderRail() {
   rail.replaceChildren(h('div', { class: 'rail-brand', html: BRAND_SVG }));
   for (const m of MENU) {
     rail.append(h('div', {
-      class: m.action ? 'rail-item toggle' : 'rail-item',
+      class: 'rail-item',
       'data-id': m.id,
-      html: `${icon(m.icon)}<span>${m.label}${m.action ? '<b class="rail-state"></b>' : ''}</span>`,
-      onclick: () => (m.action ? m.action() : app.showView(m.id)),
+      html: `${icon(m.icon)}<span>${m.label}</span>`,
+      onclick: () => app.showView(m.id),
     }));
   }
-  syncPrivateItem();
 }
 
 /** Put the chosen theme on <html> and tell the window (title bar, web pages) which one it is. */
@@ -469,13 +478,6 @@ function applyTheme() {
 lightQuery.addEventListener('change', () => {
   if (app.theme === 'system') applyTheme();
 });
-
-function syncPrivateItem() {
-  const el = document.querySelector('.rail-item[data-id="private"]');
-  if (!el) return;
-  el.classList.toggle('on', app.private);
-  el.querySelector('.rail-state').textContent = app.private ? 'On' : 'Off';
-}
 
 function renderRailCursor() {
   document.querySelectorAll('.rail-item').forEach((el, i) => el.classList.toggle('cursor', i === app.railCursor));
@@ -493,16 +495,9 @@ const railCtl = {
         renderRailCursor();
         return true;
       case 'Enter':
-      case 'ArrowRight': {
-        const m = MENU[app.railCursor];
-        if (!m.action) app.showView(m.id);
-        else if (e.key === 'Enter') m.action(); // the menu stays open so you can see it switch
-        else {
-          app.closeRail();
-          app.view?.focus?.();
-        }
+      case 'ArrowRight':
+        app.showView(MENU[app.railCursor].id);
         return true;
-      }
       case 'Escape':
       case 'Backspace':
         app.closeRail();
@@ -550,7 +545,7 @@ function renderStatus({ state, message }) {
   } else if (state === 'error') {
     el.className = 'error';
     const item = app.player.cur?.item || app.tv.current;
-    const target = item ? { id: item.id, title: item.name } : null;
+    const target = item && !item.room ? { id: item.id, title: item.name } : null;
     el.replaceChildren(
       h('span', { class: 'err-icon', html: icon('alert') }),
       h('div', { class: 'msg', text: message || 'Playback failed.' }),
@@ -741,7 +736,30 @@ function setupTitlebar() {
     onclick: () => app.native.call(call).catch(() => {}),
   });
   const max = button('maximize', 'Maximize', 'window:maximize');
+  // A new version: "Restart to update" (or "Update available", which opens Settings → About).
+  const upd = h('button', {
+    type: 'button',
+    class: 'win-update hidden',
+    tabindex: '-1',
+    onmousedown: (e) => e.preventDefault(),
+    onclick: () => {
+      if (app.updates.state?.status === 'ready') app.updates.install();
+      else app.showView('settings', { section: 'about' });
+    },
+  });
+  app.on('update', (s) => {
+    const ready = s.status === 'ready' && !!app.native;
+    const show = ready || (s.status === 'available' && !!s.latest && (!s.auto || !s.latest.file || !!s.error));
+    upd.classList.toggle('hidden', !show);
+    body.classList.toggle('has-update', show);
+    if (!show) return;
+    upd.innerHTML = icon(ready ? 'restart' : 'download');
+    upd.append(h('span', { text: ready ? 'Restart to update' : 'Update available' }));
+    upd.title = ready ? `Install IPTViewer ${s.latest?.version} and start it again` : `IPTViewer ${s.latest?.version} is out`;
+    body.style.setProperty('--upd-w', `${upd.offsetWidth}px`);
+  });
   body.prepend(h('div', { id: 'titlebar' },
+    upd,
     h('div', { class: 'win-controls' },
       button('minimize', 'Minimize', 'window:minimize'),
       max,
@@ -789,6 +807,7 @@ async function boot() {
     return;
   }
   app.twitch.start();
+  app.updates.start();
   app.showView(app.source ? 'live' : 'settings', { boot: true });
   setTimeout(() => body.classList.remove('booting'), 250);
 }

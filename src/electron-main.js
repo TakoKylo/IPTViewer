@@ -2,6 +2,7 @@
 import { app, BrowserWindow, ipcMain, nativeTheme, shell, session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,12 @@ const boundsFile = path.join(app.getPath('userData'), 'window.json');
 const logFile = path.join(app.getPath('userData'), 'logs', 'main.log');
 let win = null;
 let server = null;
+let updater = null; // lib/updater.js, loaded with the server
+let pendingUpdate = null; // { file, args, env } to run as the app quits ("Restart to update")
+// The portable exe sets PORTABLE_EXECUTABLE_FILE. IPTVIEWER_UPDATED_FROM: the older portable exe this one replaces.
+const portableExe = process.env.PORTABLE_EXECUTABLE_FILE || null;
+const updatedFrom = process.env.IPTVIEWER_UPDATED_FROM || null;
+delete process.env.IPTVIEWER_UPDATED_FROM;
 
 // A dropped provider connection must never take the whole app down with an
 // error dialog: log it to %APPDATA%\IPTViewer\logs\main.log and carry on.
@@ -72,6 +79,29 @@ ipcMain.handle('window:close', (event) => {
 });
 ipcMain.handle('window:state', (event) => (fromAppWindow(event) ? windowState() : null));
 
+// "Restart to update": close, run the downloaded update, which starts the app again.
+ipcMain.handle('update:install', (event) => {
+  if (!fromAppWindow(event) || !updater) return false;
+  const plan = updater.plan({ restart: true });
+  if (!plan) return false;
+  pendingUpdate = plan;
+  setTimeout(() => app.quit(), 150); // let the answer reach the page first
+  return true;
+});
+
+function runUpdate(plan) {
+  try {
+    // IPTVIEWER_UPDATE_DRYRUN (tests): write down what would run instead of running it.
+    if (process.env.IPTVIEWER_UPDATE_DRYRUN) {
+      fs.writeFileSync(process.env.IPTVIEWER_UPDATE_DRYRUN, JSON.stringify(plan));
+      return;
+    }
+    spawn(plan.file, plan.args, { detached: true, stdio: 'ignore', env: { ...process.env, ...plan.env } }).unref();
+  } catch (err) {
+    logError('update', err);
+  }
+}
+
 function saveBounds() {
   if (!win) return;
   try {
@@ -85,6 +115,9 @@ function saveBounds() {
 async function createWindow() {
   server = await import('./server.js');
   const { url } = await server.start({ preferredPort: 8732 });
+  updater = await import('./lib/updater.js');
+  updater.init({ version: app.getVersion(), mode: !app.isPackaged ? 'source' : portableExe ? 'portable' : 'installed', exe: portableExe });
+  if (updatedFrom) updater.removeOld(updatedFrom).catch((err) => logError('update', err));
   const saved = loadBounds();
   nativeTheme.themeSource = startTheme();
   // Built-in web browser + ad blocker + Twitch sign-in (loaded after the server so they share its settings).
@@ -166,9 +199,21 @@ async function createWindow() {
   await win.loadURL(url);
 }
 
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
+/** One copy at a time. Just after an update the old copy may still be closing: wait for it a little. */
+async function singleInstance() {
+  if (app.requestSingleInstanceLock()) return true;
+  for (let i = 0; updatedFrom && i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    if (app.requestSingleInstanceLock()) return true;
+  }
+  return false;
+}
+
+singleInstance().then((first) => {
+  if (!first) {
+    app.quit();
+    return;
+  }
   app.on('second-instance', () => {
     if (!win) return;
     if (win.isMinimized()) win.restore();
@@ -176,7 +221,12 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+      // The microphone, only for Watch together's voice chat in the app's own window (never a camera).
+      if (permission === 'media') {
+        const types = details?.mediaTypes || [];
+        return callback(!!win && wc === win.webContents && types.length > 0 && types.every((t) => t === 'audio'));
+      }
       callback(['fullscreen', 'clipboard-sanitized-write'].includes(permission));
     });
     return createWindow();
@@ -187,4 +237,10 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => server?.shutdown());
-}
+  // An update that is ready runs as the app closes: right away after "Restart to update", or, for an
+  // installed copy with automatic updates on, whenever the app is closed.
+  app.on('quit', () => {
+    const plan = pendingUpdate || updater?.planOnQuit();
+    if (plan) runUpdate(plan);
+  });
+});
