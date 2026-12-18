@@ -41,6 +41,12 @@ export const KEYS = [
     ['OK', 'Pause / resume'],
     ['L', 'Back to live TV'],
   ]],
+  ['YouTube', [
+    ['↑ ↓ ← →', 'Move around'],
+    ['OK', 'Pick'],
+    ['Esc / Backspace', 'Back (on YouTube\'s home screen: leave)'],
+    ['Menu / F10', 'Side menu'],
+  ]],
   ['Web', [
     ['↑ ↓ ← →', 'Move the pointer (scrolls at the edges)'],
     ['OK', 'Click'],

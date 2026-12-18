@@ -26,6 +26,7 @@ export function liveView(app) {
   let query = '';
   let searchSeq = 0;
   let moving = null; // favorite being moved
+  let defaultGroup = false; // the group was picked by the app (not by you): it may switch to Livestreams once they load
   let tick = null;
   const offs = [];
 
@@ -42,8 +43,11 @@ export function liveView(app) {
     return [...(own.length ? [{ _header: 'Your channels' }, ...own] : []), { _header: `Top ${top.length} live on Twitch${lang}` }, ...top];
   };
   /** The groups, filtered by the group search. */
+  // No playlist yet: the last row of the groups leads to Settings to add one.
+  const ADD = { id: '__add', name: 'Add an IPTV playlist', icon: 'plus', count: '' };
   const visibleGroups = () => {
     const all = app.liveGroups();
+    if (!app.hasPlaylist) all.push(ADD);
     if (!gQuery) return all;
     const match = matcher(gQuery);
     return all.filter((g) => match(g.name));
@@ -77,6 +81,7 @@ export function liveView(app) {
     n._name.textContent = g.name;
     n._count.textContent = g.count;
     n.classList.toggle('selected', g.id === groupId && !query);
+    n.classList.toggle('add-row', g.id === ADD.id);
   }
 
   function createChannelRow() {
@@ -235,7 +240,8 @@ export function liveView(app) {
     titleEl.textContent = g.name;
     let idx = cursorTo ? next.findIndex((x) => x.id === cursorTo) : -1;
     if (idx < 0 && tv.current) idx = next.findIndex((x) => x.id === tv.current.id);
-    const empty = g.id === '__fav' ? FAV_EMPTY : g.id === '__recent' ? 'Channels you watch will show up here.' : g.id === '__twitch' ? 'No livestreams yet. Add Twitch channels in Settings → Livestreams.' : 'No channels in this group';
+    const empty = g.id === '__fav' ? FAV_EMPTY : g.id === '__recent' ? 'Channels you watch will show up here.' : g.id === '__twitch' ? 'No livestreams yet. Add Twitch channels in Settings → Livestreams.'
+      : g.id === ADD.id ? 'Have an IPTV subscription? Press OK to add your playlist in Settings. Livestreams keep working without one.' : 'No channels in this group';
     setList(next, null, { cursor: Math.max(0, idx), center: true, empty });
     gGrid.refresh();
     showInfo(cGrid.cursor);
@@ -267,7 +273,7 @@ export function liveView(app) {
     const seq = ++searchSeq;
     let results = [];
     try {
-      if (q.length >= 3) results = (await api.search(src(), q)).results || [];
+      if (q.length >= 3 && app.hasPlaylist) results = (await api.search(src(), q)).results || [];
     } catch {
       results = [];
     }
@@ -328,12 +334,19 @@ export function liveView(app) {
     groups = visibleGroups();
     const last = prefs.last(src());
     let gi = groups.findIndex((g) => g.id === (app.liveGroup || last.group));
-    if (gi < 0) gi = 0;
+    if (gi < 0) {
+      gi = Math.max(0, groups.findIndex((g) => g.id === (app.hasPlaylist ? '__all' : '__twitch')));
+      defaultGroup = !app.hasPlaylist;
+    }
     gGrid.setCount(groups.length, { cursor: gi, center: true });
     selectGroup(gi, { cursorTo: tv.current?.id || last.channel });
     setZone('channels');
     const resumed = tv.resume();
     if (opts?.boot && resumed && prefs.ui('startup', 'browse') === 'fullscreen') tv.enterWatch();
+  }
+
+  function addPlaylist() {
+    app.showView('settings');
   }
 
   function activate(i, dbl = false) {
@@ -413,6 +426,8 @@ export function liveView(app) {
         render: renderGroup,
         onClick: (i) => {
           groupInput.blur();
+          defaultGroup = false;
+          if (groups[i]?.id === ADD.id) return addPlaylist();
           setZone('groups');
           gGrid.setCursor(i);
           selectGroup(i);
@@ -449,7 +464,7 @@ export function liveView(app) {
           }
           let idx = list.findIndex((x) => x.id === item.id);
           if (idx < 0) {
-            selectGroup(Math.max(0, groups.findIndex((g) => g.id === '__all')), { cursorTo: item.id });
+            selectGroup(Math.max(0, groups.findIndex((g) => g.id === (item.tw ? '__twitch' : '__all'))), { cursorTo: item.id });
             idx = list.findIndex((x) => x.id === item.id);
           }
           if (idx >= 0) cGrid.setCursor(idx, { center: true });
@@ -471,8 +486,16 @@ export function liveView(app) {
         app.on('reminders', () => showInfo(cGrid.cursor)),
         // Twitch live status refreshed: keep the cursor on the same channel.
         app.on('twitch', () => {
-          if (!app.data.live) return;
+          if (!app.data.live || groupId === null) return; // still loading: load() picks the group
           refreshGroups();
+          // No playlist, and the Livestreams only arrived now: show them.
+          if (defaultGroup && !query && groupId !== '__twitch' && groups.some((g) => g.id === '__twitch')) {
+            defaultGroup = false;
+            const i = groups.findIndex((g) => g.id === '__twitch');
+            gGrid.setCursor(i, { silent: true });
+            selectGroup(i);
+            return;
+          }
           if (groupId === '__twitch' && !query) {
             const keep = list[cGrid.cursor]?.id;
             list = groupList('__twitch');
@@ -599,6 +622,7 @@ export function liveView(app) {
       }
 
       if (zone === 'groups') {
+        defaultGroup = false;
         switch (k) {
           case 'ArrowUp':
             if (gGrid.move(0, -1)) previewGroup();
@@ -611,6 +635,10 @@ export function liveView(app) {
           case 'PageUp': gGrid.page(-1); previewGroup(); return true;
           case 'PageDown': gGrid.page(1); previewGroup(); return true;
           case 'Enter': case 'ArrowRight':
+            if (groups[gGrid.cursor]?.id === ADD.id) {
+              if (k === 'Enter') addPlaylist();
+              return true;
+            }
             if (groups[gGrid.cursor]?.id !== groupId || query) selectGroup(gGrid.cursor);
             setZone('channels');
             return true;

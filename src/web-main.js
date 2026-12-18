@@ -1,5 +1,5 @@
-// Main-process side of the built-in web browser (a <webview> in the app window)
-// and of the Twitch sign-in window.
+// Main-process side of the built-in web browser (a <webview> in the app window),
+// of the YouTube section (YouTube's TV app, in a <webview> too) and of the Twitch sign-in window.
 //
 // The browser runs in its own session ("persist:web"; "web-private", kept in memory
 // only, in private mode), walled off from the app:
@@ -16,6 +16,15 @@ import * as twitch from './lib/twitch.js';
 
 export const WEB_PARTITION = 'persist:web';
 export const PRIVATE_PARTITION = 'web-private'; // no "persist:": never written to disk
+// The YouTube section: its own sessions, walled off like the web browser's, but presenting themselves as a TV,
+// and without the ad blocker (it stops YouTube's TV app from showing any videos).
+export const TV_PARTITION = 'persist:youtube';
+export const TV_PRIVATE_PARTITION = 'youtube-private';
+export const TV_URL = 'https://www.youtube.com/tv';
+// YouTube serves its TV app (youtube.com/tv) to TVs only. This is how a Samsung smart TV's browser (Tizen,
+// built on Chromium like this app) introduces itself, so YouTube also sends video this engine plays.
+// (As a Cobalt TV it sends formats only TV chips play; as a Chromecast it only waits to be cast to.)
+const TV_UA = 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36';
 const LOGIN_PARTITION = 'persist:twitch-login';
 const ENGINE_FILE = path.join(paths.cache, 'adblock-engine.bin');
 const ENGINE_MAX_AGE = 7 * 86400e3;
@@ -23,6 +32,7 @@ const PRELOAD_PATH = createRequire(import.meta.url).resolve('@ghostery/adblocker
 
 const blocked = new Map(); // guest webContents id -> requests blocked on the current page
 const webSessions = new Set(); // the sessions web pages may use
+const tvSessions = new Set(); // of those, the YouTube section's
 const adblock = { engine: null, ready: false, loading: false, error: null, updated: 0 };
 let allowCache = { list: null, set: new Set() };
 let getWin = () => null;
@@ -119,10 +129,11 @@ async function loadEngine({ force = false } = {}) {
   }
 }
 
-function setupWebSession(partition) {
+function setupWebSession(partition, { tv = false } = {}) {
   const ses = session.fromPartition(partition);
   webSessions.add(ses);
-  ses.setUserAgent(cleanUA(ses.getUserAgent()));
+  if (tv) tvSessions.add(ses);
+  ses.setUserAgent(tv ? TV_UA : cleanUA(ses.getUserAgent()));
 
   // Websites get full screen and clipboard writes; no camera, mic, location, notifications, USB…
   const OK = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
@@ -132,7 +143,7 @@ function setupWebSession(partition) {
 
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
     if (isAppServer(details.url)) return cb({ cancel: true });
-    if (!blockingFor(details)) return cb({});
+    if (tv || !blockingFor(details)) return cb({});
     try {
       adblock.engine.onBeforeRequest(details, (result) => {
         if ((result.cancel || result.redirectURL) && details.webContentsId) {
@@ -146,7 +157,7 @@ function setupWebSession(partition) {
     }
   });
   ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (details, cb) => {
-    if (!blockingFor(details)) return cb({});
+    if (tv || !blockingFor(details)) return cb({});
     try {
       adblock.engine.onHeadersReceived(details, cb);
     } catch {
@@ -154,14 +165,14 @@ function setupWebSession(partition) {
     }
   });
 
-  // Cosmetic filtering (hides ad boxes) runs through Ghostery's preload in the web sessions only.
-  ses.registerPreloadScript({ type: 'frame', filePath: PRELOAD_PATH });
+  // Cosmetic filtering (hides ad boxes) runs through Ghostery's preload in the web browser's sessions only.
+  if (!tv) ses.registerPreloadScript({ type: 'frame', filePath: PRELOAD_PATH });
   return ses;
 }
 
 function setupCosmeticFilters() {
   ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (event, url, msg) => {
-    if (!webSessions.has(event.sender.session) || !webSettings().on || !adblock.engine || siteAllowed(event.sender.getURL())) return undefined;
+    if (!webSessions.has(event.sender.session) || tvSessions.has(event.sender.session) || !webSettings().on || !adblock.engine || siteAllowed(event.sender.getURL())) return undefined;
     return adblock.engine.onInjectCosmeticFilters(event, url, msg);
   });
   ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', (event) => (
@@ -206,11 +217,37 @@ function setupGuest(wc) {
   wc.on('enter-html-full-screen', () => { pageFullScreen = true; });
   wc.on('leave-html-full-screen', () => { pageFullScreen = false; });
 
+  const tv = tvSessions.has(wc.session);
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
     const key = input.key;
     const lower = key.toLowerCase();
     const w = getWin();
+    if (tv) {
+      // YouTube's TV app takes the remote's keys itself (Esc and Backspace are its Back).
+      // The menu / home keys and F10 open the app's side menu; Ctrl+Shift+N is still private mode.
+      if (key === 'ContextMenu' || key === 'BrowserHome' || key === 'F10') {
+        event.preventDefault();
+        sendToApp('web:key', { key: 'menu' });
+      } else if (key === 'BrowserBack') {
+        event.preventDefault();
+        wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+        wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+      } else if (key === 'F11') {
+        event.preventDefault();
+        w?.setFullScreen(!w.isFullScreen());
+      } else if (key === 'F5' || (input.control && lower === 'r')) {
+        event.preventDefault();
+        wc.loadURL(TV_URL).catch(() => {});
+      } else if (input.control && input.shift && lower === 'n') {
+        event.preventDefault();
+        if (!input.isAutoRepeat) sendToApp('web:key', { key: 'private' });
+      } else if (input.control && input.shift && lower === 'i') {
+        event.preventDefault();
+        wc.openDevTools({ mode: 'detach' });
+      }
+      return;
+    }
     if (key === 'Escape' && !pageFullScreen) {
       event.preventDefault();
       sendToApp('web:key', { key: 'Escape' });
@@ -240,6 +277,10 @@ function setupGuest(wc) {
 
   // A small right-click menu (Electron has none by default).
   wc.on('context-menu', (_e, p) => {
+    if (tv) {
+      Menu.buildFromTemplate([{ label: 'Back to YouTube\'s home screen', click: () => wc.loadURL(TV_URL).catch(() => {}) }]).popup({ window: getWin() || undefined });
+      return;
+    }
     const nav = wc.navigationHistory;
     const t = [
       { label: 'Back', enabled: nav.canGoBack(), click: () => nav.goBack() },
@@ -273,8 +314,10 @@ export function attachToWindow(win) {
     prefs.sandbox = true;
     prefs.webSecurity = true;
     prefs.allowRunningInsecureContent = false;
-    if (params.partition !== WEB_PARTITION && params.partition !== PRIVATE_PARTITION) event.preventDefault();
+    const tv = params.partition === TV_PARTITION || params.partition === TV_PRIVATE_PARTITION;
+    if (params.partition !== WEB_PARTITION && params.partition !== PRIVATE_PARTITION && !tv) event.preventDefault();
     if (params.src && !/^(https?:|about:blank)/i.test(params.src)) event.preventDefault();
+    if (tv && params.src && !params.src.startsWith(TV_URL)) event.preventDefault(); // the YouTube section only opens YouTube
   });
   win.webContents.on('did-attach-webview', (_e, wc) => {
     if (!webSessions.has(wc.session)) {
@@ -354,6 +397,8 @@ export function setupWeb({ window: winGetter, port, logError }) {
   log = logError || log;
   const ses = setupWebSession(WEB_PARTITION);
   const privateSes = setupWebSession(PRIVATE_PARTITION);
+  const tvSes = setupWebSession(TV_PARTITION, { tv: true });
+  const tvPrivateSes = setupWebSession(TV_PRIVATE_PARTITION, { tv: true });
   setupCosmeticFilters();
   loadEngine();
   setInterval(() => loadEngine(), 12 * 3600e3).unref?.();
@@ -371,15 +416,21 @@ export function setupWeb({ window: winGetter, port, logError }) {
   handle('web:clear', async (what) => {
     if (what === 'private') {
       await wipeSession(privateSes);
+      await wipeSession(tvPrivateSes);
       return true;
     }
-    if (what === 'all') await wipeSession(ses);
-    else if (what === 'history') {
-      await ses.clearData({ dataTypes: ['cache', 'serviceWorkers', 'backgroundFetch', 'downloads'] });
-      await ses.clearCache();
-      await ses.clearHostResolverCache();
+    if (what === 'all') {
+      await wipeSession(ses);
+      await wipeSession(tvSes); // YouTube's sign-in too
+    } else if (what === 'history') {
+      for (const s of [ses, tvSes]) {
+        await s.clearData({ dataTypes: ['cache', 'serviceWorkers', 'backgroundFetch', 'downloads'] });
+        await s.clearCache();
+        await s.clearHostResolverCache();
+      }
     } else throw new Error('Unknown data to clear');
     await wipeSession(privateSes);
+    await wipeSession(tvPrivateSes);
     await session.defaultSession.clearCache(); // the app's own cached images (channel logos)
     return true;
   });

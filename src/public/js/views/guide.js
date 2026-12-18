@@ -276,7 +276,7 @@ export function guideView(app) {
     if (!root.isConnected) return;
     groups = app.liveGroups();
     let i = groups.findIndex((g) => g.id === app.liveGroup);
-    if (i < 0 || !groups[i].count) i = 0;
+    if (i < 0 || !groups[i].count) i = Math.max(0, groups.findIndex((g) => g.count));
     setGroup(i, app.tv.current?.id);
     tv.resume();
     requestAnimationFrame(rescale);
@@ -359,7 +359,7 @@ export function guideView(app) {
         app.on('jump', (item) => {
           let idx = list.findIndex((x) => x.id === item.id);
           if (idx < 0) {
-            setGroup(Math.max(0, groups.findIndex((g) => g.id === '__all')), item.id);
+            setGroup(Math.max(0, groups.findIndex((g) => g.id === (item.tw ? '__twitch' : '__all'))), item.id);
             idx = list.findIndex((x) => x.id === item.id);
           }
           if (idx >= 0) grid.setCursor(idx, { center: true });

@@ -3,6 +3,18 @@
 Each section is the release note for that version on the Releases page, and what the app shows
 under "What's new" when it finds the update.
 
+## 1.5.3
+
+### New
+- **No IPTV subscription needed.** Without a playlist, Live TV opens with Livestreams: Twitch's top 100 live channels,
+  plus any you add. The TV Guide lists them too. **Add an IPTV playlist** at the bottom of the groups adds your channels later.
+- **YouTube** in the side menu: YouTube's own TV app, the one on smart TVs, made for the arrow keys and a remote.
+  Sign in with a code on your phone (yt.be/activate), or choose **Watch as guest**.
+  **Menu** or **F10** opens the side menu; Back on YouTube's home screen leaves it.
+  - Ads aren't blocked here: YouTube's TV app stops working with the ad blocker on, so you see the ads a TV shows.
+    The **Web** section still blocks ads on youtube.com.
+  - It has its own sign-in, separate from the Web section. Private mode uses a separate session too, wiped when you turn it off.
+
 ## 1.5.2
 
 ### New

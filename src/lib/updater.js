@@ -65,6 +65,9 @@ export function status() {
  */
 export function init({ version, mode, exe = null }) {
   env = { version: version || env.version, mode, exe };
+  release = null;
+  file = null;
+  Object.assign(state, { status: 'idle', checkedAt: 0, progress: 0, error: null });
   clearTimeout(timer);
   const loop = async () => {
     await check().catch(() => {});

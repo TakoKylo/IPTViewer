@@ -1,7 +1,7 @@
 {
   "name": "iptviewer",
   "productName": "IPTViewer",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "IPTV live channel player for Xtream Codes and M3U playlists",
   "private": true,
   "type": "module",

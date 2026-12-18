@@ -2,6 +2,7 @@
 
 A Windows desktop app for watching live TV from your IPTV subscription, with a
 TV-style interface you can drive entirely from the keyboard or a remote.
+No subscription? Livestreams and YouTube work without one.
 
 - **Live TV**: groups, a channel list showing what's on now, a live preview, and full screen with a channel banner.
   Press OK in full screen for a channel list over the picture.
@@ -16,7 +17,8 @@ TV-style interface you can drive entirely from the keyboard or a remote.
   The channel keeps playing in a corner player while you're in Settings.
 - Works with **Xtream Codes** logins (server, username, password) and **M3U** playlists (link or file).
 - **Livestreams**: Twitch channels sit in their own group next to your TV channels, with live chat beside the picture.
-  Twitch's top 100 live channels are listed below your own.
+  Twitch's top 100 live channels are listed below your own. Without a playlist, Live TV shows just Livestreams.
+- **YouTube**: YouTube's own TV app (the one on smart TVs), made for the arrow keys and a remote.
 - **Game stats**: on sports channels, a panel beside the picture with the live score, team and player stats, and play-by-play.
 - **Web**: a built-in browser for sites like YouTube, with an ad blocker, usable with a remote.
 - **Watch together**: share what you're watching with friends who also have IPTViewer, with chat, reactions and voice.
@@ -37,7 +39,8 @@ If you build it yourself, the same two files are in `dist\`.
 The app isn't code-signed, so Windows SmartScreen may show "Windows protected your PC".
 Click **More info → Run anyway**.
 
-On first launch, enter the details from your IPTV provider.
+On first launch, Live TV opens with Livestreams (Twitch's top live channels), which need no subscription.
+To add your IPTV channels, choose **Add an IPTV playlist** at the bottom of the groups (or go to Settings) and enter the details from your provider.
 
 ## Updates
 
@@ -114,6 +117,20 @@ Premier League, Championship, FA Cup, LaLiga, Bundesliga, Serie A, Ligue 1, Cham
 Scores and stats come from ESPN's public scoreboard service, which isn't an official API: if ESPN changes it, game
 stats may stop working until the app is updated.
 
+## YouTube
+
+The **YouTube** section (play-button icon in the menu) runs YouTube's own TV app, the one built into smart TVs,
+so it works with the arrow keys, OK and Back like on a TV.
+
+- **Sign in**: choose *Sign in* and enter the code it shows at `yt.be/activate` on your phone or PC (or scan the QR code).
+  Or choose **Watch as guest**.
+- **Menu** or **F10** opens IPTViewer's side menu. Back on YouTube's home screen leaves it too.
+  Leaving the section pauses the video, and coming back carries on where you were.
+- Ads aren't blocked here. YouTube's TV app stops working with the ad blocker on, so you see the same ads a TV shows.
+  To watch with ads blocked, use youtube.com in the **Web** section.
+- It keeps its own sign-in, separate from the Web section. In private mode it uses a separate session that is wiped when you turn private mode off.
+- YouTube decides what its TV app offers. If YouTube changes it, this section may change with it.
+
 ## Web
 
 The **Web** section (globe icon in the menu) is a browser for sites like YouTube, Twitch and Google.
@@ -148,7 +165,7 @@ How it works:
 - Anyone with the code can join. Make a new room for new people.
 - Sharing uploads about 4.5 Mb/s for each friend watching, so it suits a few friends, not a crowd.
 - Some networks block direct connections (see below).
-- The Web section isn't shared. While you're in it your friends see no picture; play a channel again to carry on.
+- The Web and YouTube sections aren't shared. While you're in one, your friends see no picture; play a channel again to carry on.
 - Everyone needs IPTViewer 1.5.0 or newer. Setting up a relay (below) needs 1.5.1.
   From 1.5.2 on, IPTViewer updates itself, so everyone keeps up with new versions.
 
@@ -271,6 +288,17 @@ Media keys (play/pause, next/previous track) also work, and the mouse shows an o
 | / | Type a message (Esc to stop typing) |
 | E | Send a reaction |
 | Hold OK | Room options: microphone, stop watching, leave |
+
+### In YouTube
+
+| Key | Action |
+| --- | --- |
+| ↑ ↓ ← → | Move around |
+| OK | Pick |
+| Esc / Backspace | Back (on YouTube's home screen: leave) |
+| Menu / F10 | Side menu |
+| F5 | Start YouTube again from its home screen |
+| F11 | Full screen |
 
 ### In Web
 

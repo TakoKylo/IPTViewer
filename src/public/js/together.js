@@ -875,7 +875,7 @@ export function createTogether(app) {
     if (!it) return p.dc.send(JSON.stringify({ t: 'note', text: 'That channel isn\'t available any more' }));
     if (it.tw && !it.tw.live) return p.dc.send(JSON.stringify({ t: 'note', text: `${it.name} is offline right now` }));
     if (app.viewId === 'web') return p.dc.send(JSON.stringify({ t: 'note', text: `${name()} is in the Web section right now` }));
-    app.tv.play(it, app.tv.list.length ? app.tv.list : app.liveList('__all'));
+    app.tv.play(it, app.tv.list.length ? app.tv.list : it.tw ? app.twitch.list() : app.liveList('__all'));
     changed(memberName(p), it);
   }
 

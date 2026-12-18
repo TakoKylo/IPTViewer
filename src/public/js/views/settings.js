@@ -701,11 +701,24 @@ export function settingsView(app) {
 
   // ---------------------------------------------------------------- Updates (About)
 
-  /** Release notes as plain lines (GitHub's Markdown without the marks; headings in bold). */
-  const plainNotes = (md) => String(md || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().split('\n').flatMap((l, i) => {
-    const text = l.replace(/^#{1,6}\s*/, '').replace(/^\s*[-*]\s+/, '• ').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
-    return [i ? '\n' : '', /^#{1,6}\s/.test(l) ? h('b', { text }) : text];
-  });
+  /** Release notes as plain lines (GitHub's Markdown without the marks; headings in bold). A line wrapped in
+      the Markdown joins the one before it; a list inside a list item is indented. */
+  const plainNotes = (md) => {
+    const lines = [];
+    for (const raw of String(md || '').replace(/\r/g, '').split('\n')) {
+      const l = raw.trimEnd();
+      const prev = lines.at(-1);
+      const wrapped = l.trim() && !/^\s*([-*]\s|#{1,6}\s)/.test(l) && prev?.trim() && !/^#{1,6}\s/.test(prev);
+      if (wrapped) lines[lines.length - 1] = `${prev} ${l.trim()}`;
+      else lines.push(l);
+    }
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim().split('\n').flatMap((l, i) => {
+      const text = l.replace(/^#{1,6}\s*/, '')
+        .replace(/^(\s*)[-*]\s+/, (_, sp) => (sp.length >= 2 ? '    ◦ ' : '• '))
+        .replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+      return [i ? '\n' : '', /^#{1,6}\s/.test(l) ? h('b', { text }) : text];
+    });
+  };
 
   const ago = (t) => {
     const m = Math.round((Date.now() - t) / 60e3);
@@ -918,7 +931,10 @@ export function settingsView(app) {
       first
         ? h('div', { class: 'welcome' },
           h('h1', { text: 'Welcome to IPTViewer' }),
-          h('p', { text: 'Add your IPTV subscription to start watching. You can sign in with the Xtream Codes details from your provider, or use an M3U playlist link or file.' }))
+          h('p', { text: 'Add your IPTV subscription to watch TV channels. You can sign in with the Xtream Codes details from your provider, or use an M3U playlist link or file.' }),
+          h('p', { text: 'No subscription? Livestreams work without one: Twitch\'s top live channels, and any channels you add in Settings → Livestreams.' }),
+          h('div', { 'data-row': '', style: { display: 'flex', gap: '0.8rem', marginTop: '0.4rem' } },
+            h('button', { type: 'button', class: 'btn', html: icon('tv'), onclick: () => app.showView('live') }, h('span', { text: 'Watch Livestreams' }))))
         : null,
       !first
         ? sec('playlists', 'Playlists', 'list',
@@ -934,7 +950,7 @@ export function settingsView(app) {
       webSection(),
       togetherSection(),
       privacySection(),
-      app.source ? guideSection() : null,
+      app.hasPlaylist ? guideSection() : null,
       sec('keys', 'Remote & keyboard', 'keyboard', h('h2', { text: 'Remote & keyboard' }),
         ...KEYS.map(([title, keys]) => h('div', {}, h('h3', { text: title }), h('div', { class: 'keys' }, keys.map(([k, d]) => h('div', {}, h('span', { text: d }), h('kbd', { text: k }))))))),
       sec('about', 'About & updates', 'info',

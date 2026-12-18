@@ -11,6 +11,7 @@ import { createChat } from './chat.js';
 import { liveView } from './views/live.js';
 import { guideView } from './views/guide.js';
 import { webView } from './views/web.js';
+import { youtubeView } from './views/youtube.js';
 import { settingsView } from './views/settings.js';
 import { togetherView } from './views/together.js';
 import { createTogether } from './together.js';
@@ -23,6 +24,7 @@ const video = $('#video');
 const MENU = [
   { id: 'live', label: 'Live TV', icon: 'tv' },
   { id: 'guide', label: 'TV Guide', icon: 'guide' },
+  { id: 'youtube', label: 'YouTube', icon: 'youtube' },
   { id: 'web', label: 'Web', icon: 'globe' },
   { id: 'together', label: 'Watch together', icon: 'users' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
@@ -31,10 +33,13 @@ const VIEWS = {
   live: liveView,
   guide: guideView,
   web: webView,
+  youtube: youtubeView,
   together: togetherView,
   settings: settingsView,
 };
 const TWITCH_GROUP = { id: '__twitch', name: 'Livestreams' }; // Twitch channels
+// Stands in for a playlist when there is none: Live TV then has just the Livestreams.
+const LIVESTREAMS_ONLY = Object.freeze({ id: 'livestreams', type: 'livestreams', name: 'Livestreams' });
 const BRAND_SVG = '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="9" width="40" height="27" rx="6"/><path d="M17 42h14"/><path d="M21 17.5v10l8.5-5z" fill="currentColor"/></svg>';
 const THEMES = ['dark', 'light', 'system'];
 const lightQuery = window.matchMedia('(prefers-color-scheme: light)');
@@ -63,6 +68,10 @@ export const app = {
   private: false,
   /** Theme choice: 'dark' (jet black), 'light' (white) or 'system' (follows Windows). */
   theme: 'dark',
+  /** An IPTV playlist is set up (without one, Live TV has just the Livestreams). */
+  get hasPlaylist() {
+    return !!app.source && app.source.type !== LIVESTREAMS_ONLY.type;
+  },
 
   on(name, fn) {
     if (!listeners.has(name)) listeners.set(name, new Set());
@@ -83,7 +92,7 @@ export const app = {
     app.state = await api.state();
     app.syncPlayer();
     const id = app.state.settings.activeSource;
-    const next = app.state.sources.find((s) => s.id === id) || app.state.sources[0] || null;
+    const next = app.state.sources.find((s) => s.id === id) || app.state.sources[0] || LIVESTREAMS_ONLY;
     const changed = next?.id !== app.source?.id;
     app.source = next;
     if (changed) {
@@ -117,7 +126,8 @@ export const app = {
     if (!src) throw new Error('No playlist selected');
     if (app.data[kind]) return app.data[kind];
     const key = `${src.id}:${kind}`;
-    app.pending[key] ||= api.channels(src.id)
+    // No playlist: an empty one, so Live TV shows just the Livestreams.
+    app.pending[key] ||= (src.type === LIVESTREAMS_ONLY.type ? Promise.resolve({ items: [], categories: [] }) : api.channels(src.id))
       .then((d) => {
         const counts = new Map();
         for (const it of d.items) counts.set(it.cat, (counts.get(it.cat) || 0) + 1);
@@ -131,8 +141,9 @@ export const app = {
         if (app.source?.id === src.id) app.data[kind] = obj;
         return obj;
       })
-      // Give the Twitch list a moment so the last channel can be resumed if it was a Twitch one.
-      .then((obj) => Promise.race([app.twitch.ready, new Promise((r) => setTimeout(r, 4000))]).then(() => obj))
+      // Give the Twitch list a moment so the last channel can be resumed if it was a Twitch one
+      // (longer without a playlist: then the Livestreams are all there is).
+      .then((obj) => Promise.race([app.twitch.ready, new Promise((r) => setTimeout(r, src.type === LIVESTREAMS_ONLY.type ? 20000 : 4000))]).then(() => obj))
       .finally(() => delete app.pending[key]);
     return app.pending[key];
   },
@@ -173,7 +184,7 @@ export const app = {
     if (!d) return [];
     const src = app.source.id;
     return [
-      { id: '__all', name: 'All channels', icon: 'grid', count: app.liveList('__all').length },
+      ...(d.items.length ? [{ id: '__all', name: 'All channels', icon: 'grid', count: app.liveList('__all').length }] : []),
       { id: '__fav', name: 'Favorites', icon: 'star', count: prefs.favs(src).filter((id) => app.itemById(id)).length },
       { id: '__recent', name: 'Recently watched', icon: 'history', count: prefs.recent(src).filter((id) => app.itemById(id)).length },
       ...app.visibleCategories().map((c) => ({ id: c.id, name: c.name, count: app.groupCount(c.id), icon: c.id === TWITCH_GROUP.id ? 'twitch' : null })),
@@ -199,7 +210,7 @@ export const app = {
   },
 
   showView(id, opts = {}) {
-    if (!app.source && !['settings', 'web', 'together'].includes(id)) id = 'settings';
+    if (!app.source && !['settings', 'web', 'youtube', 'together'].includes(id)) id = 'settings';
     app.closeRail();
     if (app.viewId === id && !opts.force) {
       app.view?.focus?.();
@@ -434,10 +445,10 @@ app.on('together', () => {
   document.querySelector('.rail-item[data-id="together"]')?.classList.toggle('in-room', app.together.inRoom);
 });
 
-// Keys pressed inside a web page that belong to the app (Esc, Ctrl+L, Ctrl+Shift+N, mouse back/forward).
+// Keys pressed inside a web page (or YouTube) that belong to the app (Esc, Ctrl+L, Ctrl+Shift+N, menu, mouse back/forward).
 app.native?.on('web:key', (d) => {
   if (d.key === 'private') app.togglePrivate();
-  else if (app.viewId === 'web' && !app.layers.length) app.view?.onNative?.(d);
+  else if ((app.viewId === 'web' || app.viewId === 'youtube') && !app.layers.length) app.view?.onNative?.(d);
 });
 
 // Volume indicator (instead of a toast for every key press).

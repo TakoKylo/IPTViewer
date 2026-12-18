@@ -639,6 +639,9 @@ kbd { font-family: inherit; font-size: 0.8rem; font-weight: 700; padding: 0.15re
 .welcome { padding: 1.6rem 1.7rem; border-radius: 0.65rem; background: var(--panel); border: 1px solid var(--line-2); }
 .welcome h1 { margin: 0 0 0.4rem; font-size: 1.9rem; letter-spacing: -0.02em; }
 .welcome p { margin: 0; color: var(--text-2); line-height: 1.5; }
+.welcome p + p { margin-top: 0.5rem; }
+/* Live TV without a playlist: the "Add an IPTV playlist" row under the groups. */
+.row.add-row:not(.cursor) { color: var(--dim); }
 
 /* Theme previews in Settings → Appearance */
 .swatch { position: relative; flex: none; width: 3.6rem; height: 2.4rem; border-radius: 0.45rem; border: 1px solid var(--line-2); overflow: hidden; }
@@ -686,7 +689,8 @@ body.mode-watch.with-chat #osd, body.mode-watch.with-chat .watch-bar { right: va
 
 /* ------------------------------------------------------------ Web */
 #web { position: fixed; z-index: 10; top: 0; bottom: 0; right: 0; left: var(--rail-w); display: flex; flex-direction: column; background: var(--bg); }
-body[data-view="web"] #clock { display: none; }
+body[data-view="web"] #clock, body[data-view="youtube"] #clock { display: none; }
+
 .web-bar { display: flex; align-items: center; gap: 0.45rem; padding: 0.8rem 1rem; border-bottom: 1px solid var(--line); background: var(--bg); }
 body.has-titlebar:not(.win-fs) .web-bar { padding-right: calc(var(--winctl-w) + 0.6rem); -webkit-app-region: drag; }
 body.has-titlebar .web-bar > * { -webkit-app-region: no-drag; }
@@ -741,6 +745,15 @@ body.has-titlebar .web-bar > * { -webkit-app-region: no-drag; }
 /* A video on a web page went full screen. */
 body.web-fs #rail, body.web-fs .web-bar { display: none; }
 body.web-fs #web { left: 0; }
+
+/* ------------------------------------------------------------ YouTube (its TV app in a webview) */
+/* It reaches up under the window strip, painting it black beside the side menu (never over it), so the
+   strip's window buttons sit on black in either theme. */
+#yt { position: fixed; z-index: 10; top: 0; bottom: 0; right: 0; left: var(--rail-w); display: flex; background: #000; }
+body.has-titlebar:not(.win-fs) #yt { padding-top: var(--titlebar-h); }
+body[data-view="youtube"] #titlebar { --text: #fafafa; --hover: rgba(255, 255, 255, 0.08); --hover-2: rgba(255, 255, 255, 0.14); }
+#yt webview { flex: 1; border: 0; background: #000; }
+.yt-status { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; color: #e5e5e5; background: #000; text-align: center; padding: 2rem; }
 
 /* ------------------------------------------------------------ private mode */
 .private-badge {

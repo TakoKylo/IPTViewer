@@ -75,6 +75,10 @@ function requireSource(id) {
   return s;
 }
 
+// Without an IPTV playlist, Livestreams still play: they use this slot instead of a playlist's.
+const LIVESTREAMS = 'livestreams';
+const slotFor = (id, tw) => (tw && id === LIVESTREAMS ? { id: LIVESTREAMS, type: LIVESTREAMS } : requireSource(id));
+
 /** Only our own window may use the API (blocks other local pages / DNS rebinding). */
 function allowed(req) {
   const host = String(req.headers.host || '').toLowerCase();
@@ -225,9 +229,9 @@ function openOpts(q) {
 const twitchLogin = (id) => (id.startsWith(twitch.PREFIX) ? id.slice(twitch.PREFIX.length) : null);
 
 route('GET', '/api/open/:id/:item', async ({ p, q }) => {
-  const src = requireSource(p.id);
   const id = decodeURIComponent(p.item);
   const tw = twitchLogin(id);
+  const src = slotFor(p.id, tw);
   // Twitch channels share the playlist's slot, so switching to one frees the provider connection.
   if (tw) return stream.openLive(src.id, await twitch.playlist(tw, { anonymous: q.get('private') === '1' }), twitch.UA, { mode: 'direct' });
   const fmt = q.get('fmt') === 'm3u8' ? 'm3u8' : 'ts';
@@ -277,9 +281,9 @@ route('GET', '/api/proxy', async ({ req, res, q }) => {
 });
 
 route('GET', '/api/url/:id/:item', async ({ p }) => {
-  const src = requireSource(p.id);
   const id = decodeURIComponent(p.item);
   const tw = twitchLogin(id);
+  const src = slotFor(p.id, tw);
   if (tw) return { url: `https://www.twitch.tv/${tw}` };
   const { url } = await catalog.resolveStream(src, id, { fmt: settings().liveFormat });
   return { url };
@@ -289,8 +293,8 @@ route('POST', '/api/external', async ({ req }) => {
   const b = await readJson(req);
   const vlc = findVlc();
   if (!vlc) throw new HttpError(404, 'VLC is not installed');
-  const src = requireSource(b.source);
   const tw = twitchLogin(String(b.id));
+  const src = slotFor(b.source, tw);
   const priv = b.private === true;
   const { url, ua } = tw ? { url: await twitch.playlist(tw, { anonymous: priv }), ua: twitch.UA } : await catalog.resolveStream(src, String(b.id), { fmt: settings().liveFormat });
   stream.releaseLive(src.id);

@@ -9,7 +9,7 @@ import { twLine, viewers } from './twitch.js';
 export function openChannelOverlay(app, { groups: startInGroups = false } = {}) {
   const tv = app.tv;
   let groups = app.liveGroups();
-  let gid = groups.some((g) => g.id === app.liveGroup) ? app.liveGroup : '__all';
+  let gid = groups.some((g) => g.id === app.liveGroup) ? app.liveGroup : (groups.find((g) => g.id === '__all') || groups.find((g) => g.count))?.id || '__all';
   let list = app.liveList(gid);
   let zone = startInGroups ? 'groups' : 'channels';
   let idle = null;
