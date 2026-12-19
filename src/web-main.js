@@ -10,6 +10,7 @@ import { BrowserWindow, Menu, clipboard, ipcMain, nativeTheme, net, session, she
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { ElectronBlocker } from '@ghostery/adblocker-electron';
 import { paths, settings } from './lib/store.js';
 import * as twitch from './lib/twitch.js';
@@ -29,6 +30,10 @@ const LOGIN_PARTITION = 'persist:twitch-login';
 const ENGINE_FILE = path.join(paths.cache, 'adblock-engine.bin');
 const ENGINE_MAX_AGE = 7 * 86400e3;
 const PRELOAD_PATH = createRequire(import.meta.url).resolve('@ghostery/adblocker-electron-preload');
+// The YouTube section's own preload: takes the ads out of what YouTube sends (Settings → Web, "Remove ads in YouTube").
+const YT_PRELOAD_PATH = fileURLToPath(new URL('./yt-preload.cjs', import.meta.url));
+// Ad servers the YouTube section never needs (with ads removed it shouldn't ask them anything anyway).
+const YT_AD_URL = /^https?:\/\/(?:[^/]+\.)?(?:doubleclick\.net|googlesyndication\.com|googleadservices\.com)\/|^https?:\/\/(?:www\.|m\.)?youtube\.com\/(?:pagead\/|api\/stats\/ads|get_midroll_)/;
 
 const blocked = new Map(); // guest webContents id -> requests blocked on the current page
 const webSessions = new Set(); // the sessions web pages may use
@@ -45,7 +50,7 @@ const cleanUA = (ua) => ua.replace(/\s(?:iptviewer|IPTViewer)\/\S+/g, '').replac
 function webSettings() {
   const w = settings().web || {};
   if (allowCache.list !== w.allow) allowCache = { list: w.allow, set: new Set(w.allow || []) };
-  return { on: w.adblock !== false, allow: allowCache.set };
+  return { on: w.adblock !== false, allow: allowCache.set, youtube: w.youtube !== false };
 }
 
 function hostOf(url) {
@@ -143,7 +148,8 @@ function setupWebSession(partition, { tv = false } = {}) {
 
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, cb) => {
     if (isAppServer(details.url)) return cb({ cancel: true });
-    if (tv || !blockingFor(details)) return cb({});
+    if (tv) return cb(webSettings().youtube && YT_AD_URL.test(details.url) ? { cancel: true } : {});
+    if (!blockingFor(details)) return cb({});
     try {
       adblock.engine.onBeforeRequest(details, (result) => {
         if ((result.cancel || result.redirectURL) && details.webContentsId) {
@@ -167,6 +173,7 @@ function setupWebSession(partition, { tv = false } = {}) {
 
   // Cosmetic filtering (hides ad boxes) runs through Ghostery's preload in the web browser's sessions only.
   if (!tv) ses.registerPreloadScript({ type: 'frame', filePath: PRELOAD_PATH });
+  else ses.registerPreloadScript({ type: 'frame', filePath: YT_PRELOAD_PATH });
   return ses;
 }
 
@@ -400,6 +407,10 @@ export function setupWeb({ window: winGetter, port, logError }) {
   const tvSes = setupWebSession(TV_PARTITION, { tv: true });
   const tvPrivateSes = setupWebSession(TV_PRIVATE_PARTITION, { tv: true });
   setupCosmeticFilters();
+  // The YouTube preload asks, as the page starts, whether to remove the ads.
+  ipcMain.on('yt:adfree', (event) => {
+    event.returnValue = tvSessions.has(event.sender.session) && webSettings().youtube;
+  });
   loadEngine();
   setInterval(() => loadEngine(), 12 * 3600e3).unref?.();
 

@@ -469,6 +469,12 @@ export function settingsView(app) {
       await save({ adblock: on.checked });
       app.toast(on.checked ? 'Ad blocker on. Reload open pages to apply.' : 'Ad blocker off');
     });
+    const yt = h('input', { type: 'checkbox', checked: w.youtube !== false });
+    yt.addEventListener('change', async () => {
+      await save({ youtube: yt.checked });
+      app.emit('youtube-adfree', yt.checked); // YouTube starts again with the new setting
+      app.toast(yt.checked ? 'Ads removed in YouTube' : 'YouTube shows its ads again');
+    });
     const status = h('div', { class: 'form-status' }, h('div', { class: 'spinner' }), 'Checking the filter lists…');
     const update = h('button', { type: 'button', class: 'btn small', html: icon('refresh') }, h('span', { text: 'Update filter lists' }));
     const paintStatus = (a) => {
@@ -503,6 +509,7 @@ export function settingsView(app) {
       h('label', { class: 'check' }, on, h('span', {}, 'Block ads and trackers', h('small', { text: 'Turn it off for a single site from the shield button in the Web section' }))),
       status,
       h('div', { 'data-row': '', style: { display: 'flex', gap: '0.6rem', marginTop: '0.8rem' } }, update),
+      h('label', { class: 'check', style: { marginTop: '1rem' } }, yt, h('span', {}, 'Remove ads in YouTube', h('small', { text: 'The YouTube section (YouTube\'s TV app). If videos stop playing after a YouTube change, turn this off.' }))),
       h('p', { class: 'lead', style: { marginTop: '0.8rem' }, text: 'To clear browsing history, cookies and logins, use "Clear history" under Privacy.' }),
       h('h3', { style: { marginTop: '1.4rem' }, text: 'Sites where ads are allowed' }),
       rows.length ? h('div', { class: 'reminders' }, rows) : h('p', { class: 'lead', text: 'None. The ad blocker is on for every site.' }));

@@ -174,6 +174,7 @@ route('POST', '/api/settings', async ({ req }) => {
   if (['auto', 'always', 'off'].includes(b.compat)) s.compat = b.compat;
   if (b.web && typeof b.web === 'object') {
     if (typeof b.web.adblock === 'boolean') s.web.adblock = b.web.adblock;
+    if (typeof b.web.youtube === 'boolean') s.web.youtube = b.web.youtube;
     if (Array.isArray(b.web.allow)) {
       s.web.allow = [...new Set(b.web.allow.map((x) => String(x).trim().toLowerCase()).filter((x) => /^[a-z0-9.-]{1,253}$/.test(x)))].slice(0, 500);
     }

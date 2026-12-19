@@ -27,7 +27,7 @@ export const DEFAULT_UA = 'VLC/3.0.21 LibVLC/3.0.21';
 const defaultSettings = () => ({
   activeSource: null, liveFormat: 'ts', userAgent: DEFAULT_UA, compat: 'auto', ffmpegPath: '',
   twitch: { channels: [], follows: true },
-  web: { adblock: true, allow: [] },
+  web: { adblock: true, allow: [], youtube: true },
   autoUpdate: true, // download updates by themselves (see updater.js)
 });
 

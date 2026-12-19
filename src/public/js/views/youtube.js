@@ -95,6 +95,10 @@ function createShell(app) {
     partition = null;
     if (visible) ensure();
   });
+  // "Remove ads in YouTube" switched: the page starts again, so the change applies.
+  app.on('youtube-adfree', () => {
+    if (wv) load();
+  });
   app.on('web-clear', () => {
     if (!wv || !visible) return;
     load();

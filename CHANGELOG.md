@@ -3,6 +3,12 @@
 Each section is the release note for that version on the Releases page, and what the app shows
 under "What's new" when it finds the update.
 
+## 1.5.4
+
+### New
+- **No more ads in YouTube.** The YouTube section now takes the ads out of what YouTube sends, so its TV app has none to play,
+  and blocks Google's ad servers. Switch it off in Settings → Web (**Remove ads in YouTube**) if a YouTube change ever stops videos playing.
+
 ## 1.5.3
 
 ### New

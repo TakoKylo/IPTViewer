@@ -126,8 +126,10 @@ so it works with the arrow keys, OK and Back like on a TV.
   Or choose **Watch as guest**.
 - **Menu** or **F10** opens IPTViewer's side menu. Back on YouTube's home screen leaves it too.
   Leaving the section pauses the video, and coming back carries on where you were.
-- Ads aren't blocked here. YouTube's TV app stops working with the ad blocker on, so you see the same ads a TV shows.
-  To watch with ads blocked, use youtube.com in the **Web** section.
+- **Ads are removed.** IPTViewer takes the ads out of what YouTube sends before its TV app reads them, the way uBlock Origin's YouTube filters do,
+  and blocks Google's ad servers. Turn it off in Settings → Web (**Remove ads in YouTube**).
+  YouTube changes things often: if videos stop playing or ads come back, switch it off and wait for an update.
+  It's against YouTube's terms, like any ad blocker on YouTube. With YouTube Premium you see no ads anyway.
 - It keeps its own sign-in, separate from the Web section. In private mode it uses a separate session that is wiped when you turn private mode off.
 - YouTube decides what its TV app offers. If YouTube changes it, this section may change with it.
 
