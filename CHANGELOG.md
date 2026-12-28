@@ -8,6 +8,8 @@ under "What's new" when it finds the update.
 ### New
 - **No more ads in YouTube.** The YouTube section now takes the ads out of what YouTube sends, so its TV app has none to play,
   and blocks Google's ad servers. Switch it off in Settings → Web (**Remove ads in YouTube**) if a YouTube change ever stops videos playing.
+- **IPTViewer for Google TV.** The same app for TVs and streaming boxes with Google TV or Android TV (Android 8 or newer), made for the remote.
+  The file for your TV is IPTViewer-TV-1.5.4.apk. The [README on GitHub](https://github.com/TakoKylo/IPTViewer#google-tv) says how to install it.
 
 ## 1.5.3
 
