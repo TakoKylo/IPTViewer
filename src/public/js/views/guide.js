@@ -39,7 +39,7 @@ export function guideView(app) {
 
   const viewEnd = () => viewStart + SPAN_MIN * 60e3;
   const minStart = () => floor30(Date.now() - 6 * 3600e3);
-  const replayable = (it, p) => it?.arch && app.source?.type === 'xtream' && p[0] <= Date.now() && p[0] >= Date.now() - it.arch * 86400e3;
+  const replayable = (it, p) => app.canCatchup(it) && p[0] <= Date.now() && p[0] >= Date.now() - it.arch * 86400e3;
   const maxStart = () => floor30(Date.now() + 26 * 3600e3);
 
   // ---------------------------------------------------------------- rendering
@@ -143,7 +143,7 @@ export function guideView(app) {
     const kids = [h('div', { class: 'prog-chan' }, logo, h('span', { class: 'ellipsis', text: `${it.num ?? ''}  ${it.name}` }))];
     if (p) {
       const live = p[0] <= now && p[1] > now;
-      const hint = live ? (it.arch && app.source?.type === 'xtream' ? 'OK: watch · I: details & start over' : 'OK: watch')
+      const hint = live ? (app.canCatchup(it) ? 'OK: watch · I: details & start over' : 'OK: watch')
         : p[0] > now ? (prefs.hasReminder(app.source.id, it.id, p[0]) ? 'Reminder set · OK: details' : 'OK: details & reminder')
           : replayable(it, p) ? 'OK: watch from the start (catch-up)' : 'OK: details';
       kids.push(

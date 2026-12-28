@@ -79,6 +79,36 @@ function requireSource(id) {
 const LIVESTREAMS = 'livestreams';
 const slotFor = (id, tw) => (tw && id === LIVESTREAMS ? { id: LIVESTREAMS, type: LIVESTREAMS } : requireSource(id));
 
+// Channels of an extra playlist (shown in Live TV next to the active one's) have ids "x:<playlist>:<channel>".
+const EXTRA = 'x:';
+
+/** An extra playlist's channel id split into its playlist and its id there; null for any other id. */
+function extraOf(id) {
+  if (!id.startsWith(EXTRA)) return null;
+  const j = id.indexOf(':', EXTRA.length);
+  if (j < 0) throw new HttpError(400, 'Invalid channel id');
+  return { src: requireSource(id.slice(EXTRA.length, j)), id: id.slice(j + 1) };
+}
+
+/**
+ * Where a channel comes from: src and id are its playlist and its id there; slot is the stream slot
+ * it plays in, always the active playlist's, so switching channels frees the provider connection.
+ * tw is the login for a Twitch channel.
+ */
+function channelRef(slotId, id) {
+  const tw = twitchLogin(id);
+  const x = tw ? null : extraOf(id);
+  if (x) return { tw: null, slot: { id: slotId === LIVESTREAMS || getSource(slotId) ? slotId : x.src.id }, src: x.src, id: x.id };
+  const slot = slotFor(slotId, tw);
+  return { tw, slot, src: slot, id };
+}
+
+/** The extra playlists that are switched on (never the active one). */
+const extraSources = () => (settings().extraSources || [])
+  .filter((id) => id !== settings().activeSource)
+  .map(getSource)
+  .filter(Boolean);
+
 /** Only our own window may use the API (blocks other local pages / DNS rebinding). */
 function allowed(req) {
   const host = String(req.headers.host || '').toLowerCase();
@@ -168,6 +198,10 @@ route('POST', '/api/settings', async ({ req }) => {
   if (b.activeSource !== undefined) {
     if (b.activeSource && !getSource(b.activeSource)) throw new HttpError(404, 'Playlist not found');
     s.activeSource = b.activeSource;
+    s.extraSources = (s.extraSources || []).filter((id) => id !== s.activeSource);
+  }
+  if (Array.isArray(b.extraSources)) {
+    s.extraSources = [...new Set(b.extraSources.map(String))].filter((id) => id !== s.activeSource && getSource(id));
   }
   if (b.liveFormat === 'ts' || b.liveFormat === 'm3u8') s.liveFormat = b.liveFormat;
   if (typeof b.userAgent === 'string') s.userAgent = b.userAgent.trim() || DEFAULT_UA;
@@ -204,22 +238,50 @@ route('POST', '/api/epg/:id/refresh', async ({ p }) => {
   return epg.status(src.id);
 });
 
-route('GET', '/api/epg/:id', async ({ p, q }) => {
-  const src = requireSource(p.id);
-  const ids = (q.get('ids') || '').split(',').filter(Boolean).slice(0, 400);
-  const from = Number(q.get('from')) || Date.now() - 3 * 3600e3;
-  const to = Number(q.get('to')) || Date.now() + 24 * 3600e3;
+/** One playlist's guide for some of its channels. ids: [id asked for, id in the playlist]. Keyed by the ids asked for. */
+async function guideOf(src, ids, from, to) {
   const live = await catalog.getLive(src);
   epg.ensure(src);
   const index = catalog.indexOf(live);
-  const items = ids.map((id) => index.get(id)).filter(Boolean);
-  const data = epg.query(src.id, items, from, to);
+  const pairs = ids.map(([key, id]) => [key, index.get(id)]).filter(([, it]) => it);
+  const items = pairs.map(([, it]) => it);
+  const found = epg.query(src.id, items, from, to);
   const st = epg.status(src.id);
   // Xtream fallback for a single channel when the XMLTV guide has nothing for it.
-  if (src.type === 'xtream' && items.length === 1 && !data[items[0].id].length && st.status !== 'loading') {
-    data[items[0].id] = (await epg.shortEpg(src, items[0].id)).filter((x) => x[1] > from && x[0] < to);
+  if (src.type === 'xtream' && items.length === 1 && !found[items[0].id].length && st.status !== 'loading') {
+    found[items[0].id] = (await epg.shortEpg(src, items[0].id)).filter((x) => x[1] > from && x[0] < to);
   }
+  const data = {};
+  for (const [key, it] of pairs) data[key] = found[it.id];
   return { status: st.status, data };
+}
+
+route('GET', '/api/epg/:id', async ({ p, q }) => {
+  const main = requireSource(p.id);
+  const ids = (q.get('ids') || '').split(',').filter(Boolean).slice(0, 400);
+  const from = Number(q.get('from')) || Date.now() - 3 * 3600e3;
+  const to = Number(q.get('to')) || Date.now() + 24 * 3600e3;
+  // The active playlist's channels and any extra playlist's, each asked of its own playlist's guide.
+  const bySource = new Map([[main.id, { src: main, ids: [] }]]);
+  for (const key of ids) {
+    let x = null;
+    try {
+      x = extraOf(key);
+    } catch {
+      continue; // a playlist removed since
+    }
+    const src = x ? x.src : main;
+    if (!bySource.has(src.id)) bySource.set(src.id, { src, ids: [] });
+    bySource.get(src.id).ids.push([key, x ? x.id : key]);
+  }
+  const results = await Promise.all([...bySource.values()].map(({ src, ids: list }) => (src === main || list.length
+    ? guideOf(src, list, from, to).catch(() => ({ status: 'error', data: {} }))
+    : null)));
+  const data = {};
+  for (const r of results) if (r) Object.assign(data, r.data);
+  // "loading" while any of them is still loading, so the empty ones are asked again.
+  const status = results.some((r) => r?.status === 'loading') ? 'loading' : results[0].status;
+  return { status, data };
 });
 
 function openOpts(q) {
@@ -230,24 +292,23 @@ function openOpts(q) {
 const twitchLogin = (id) => (id.startsWith(twitch.PREFIX) ? id.slice(twitch.PREFIX.length) : null);
 
 route('GET', '/api/open/:id/:item', async ({ p, q }) => {
-  const id = decodeURIComponent(p.item);
-  const tw = twitchLogin(id);
-  const src = slotFor(p.id, tw);
+  const r = channelRef(p.id, decodeURIComponent(p.item));
   // Twitch channels share the playlist's slot, so switching to one frees the provider connection.
-  if (tw) return stream.openLive(src.id, await twitch.playlist(tw, { anonymous: q.get('private') === '1' }), twitch.UA, { mode: 'direct' });
+  if (r.tw) return stream.openLive(r.slot.id, await twitch.playlist(r.tw, { anonymous: q.get('private') === '1' }), twitch.UA, { mode: 'direct' });
   const fmt = q.get('fmt') === 'm3u8' ? 'm3u8' : 'ts';
-  const { url, ua } = await catalog.resolveStream(src, id, { fmt });
-  return stream.openLive(src.id, url, ua, openOpts(q));
+  const { url, ua } = await catalog.resolveStream(r.src, r.id, { fmt });
+  return stream.openLive(r.slot.id, url, ua, openOpts(q));
 });
 
 // Catch-up: replay a past programme (or restart the current one) from the provider's archive.
 route('GET', '/api/catchup/:id/:item', async ({ p, q }) => {
-  const src = requireSource(p.id);
+  const r = channelRef(p.id, decodeURIComponent(p.item));
+  if (r.tw) throw new HttpError(400, 'Livestreams have no catch-up');
   const start = Number(q.get('start'));
   const end = Number(q.get('end'));
   if (!(start > 0) || !(end > start) || end - start > 24 * 3600e3 || start > Date.now()) throw new HttpError(400, 'Invalid programme time');
-  const { url, ua } = await catalog.resolveCatchup(src, decodeURIComponent(p.item), start, end);
-  return stream.openLive(src.id, url, ua, openOpts(q));
+  const { url, ua } = await catalog.resolveCatchup(r.src, r.id, start, end);
+  return stream.openLive(r.slot.id, url, ua, openOpts(q));
 });
 
 async function channelOf(src, id) {
@@ -258,17 +319,25 @@ async function channelOf(src, id) {
 }
 
 route('GET', '/api/archive/:id/:item', async ({ p }) => {
-  const src = requireSource(p.id);
-  const { item } = await channelOf(src, decodeURIComponent(p.item));
+  const r = channelRef(p.id, decodeURIComponent(p.item));
+  if (r.tw) return { days: 0, list: [] };
+  const { item } = await channelOf(r.src, r.id);
   if (!item.arch) return { days: 0, list: [] };
-  return { days: item.arch, list: await epg.archive(src, item) };
+  return { days: item.arch, list: await epg.archive(r.src, item) };
 });
 
+// Searches the guide of the active playlist and of the extra playlists that are switched on.
 route('GET', '/api/search/:id', async ({ p, q }) => {
   const src = requireSource(p.id);
-  const live = await catalog.getLive(src);
+  const text = String(q.get('q') || '').slice(0, 100);
   const now = Date.now();
-  return { status: epg.status(src.id).status, results: epg.search(src.id, live.items, String(q.get('q') || '').slice(0, 100), now, now + 30 * 3600e3) };
+  const one = async (s, prefix) => {
+    const live = await catalog.getLive(s);
+    return epg.search(s.id, live.items, text, now, now + 30 * 3600e3).map((r) => (prefix ? { ...r, id: prefix + r.id } : r));
+  };
+  const lists = await Promise.all([one(src, ''), ...extraSources().map((s) => one(s, `${EXTRA}${s.id}:`).catch(() => []))]);
+  const results = lists.flat().sort((a, b) => a.p[0] - b.p[0]).slice(0, 80);
+  return { status: epg.status(src.id).status, results };
 });
 
 route('GET', '/api/parked/:token', async ({ res, p }) => {
@@ -282,11 +351,9 @@ route('GET', '/api/proxy', async ({ req, res, q }) => {
 });
 
 route('GET', '/api/url/:id/:item', async ({ p }) => {
-  const id = decodeURIComponent(p.item);
-  const tw = twitchLogin(id);
-  const src = slotFor(p.id, tw);
-  if (tw) return { url: `https://www.twitch.tv/${tw}` };
-  const { url } = await catalog.resolveStream(src, id, { fmt: settings().liveFormat });
+  const r = channelRef(p.id, decodeURIComponent(p.item));
+  if (r.tw) return { url: `https://www.twitch.tv/${r.tw}` };
+  const { url } = await catalog.resolveStream(r.src, r.id, { fmt: settings().liveFormat });
   return { url };
 });
 
@@ -294,11 +361,10 @@ route('POST', '/api/external', async ({ req }) => {
   const b = await readJson(req);
   const vlc = findVlc();
   if (!vlc) throw new HttpError(404, 'VLC is not installed');
-  const tw = twitchLogin(String(b.id));
-  const src = slotFor(b.source, tw);
+  const r = channelRef(String(b.source), String(b.id));
   const priv = b.private === true;
-  const { url, ua } = tw ? { url: await twitch.playlist(tw, { anonymous: priv }), ua: twitch.UA } : await catalog.resolveStream(src, String(b.id), { fmt: settings().liveFormat });
-  stream.releaseLive(src.id);
+  const { url, ua } = r.tw ? { url: await twitch.playlist(r.tw, { anonymous: priv }), ua: twitch.UA } : await catalog.resolveStream(r.src, r.id, { fmt: settings().liveFormat });
+  stream.releaseLive(r.slot.id);
   const args = [url, `--http-user-agent=${ua}`];
   if (priv) args.push('--no-qt-recentplay'); // private mode: keep it out of VLC's "recent media"
   if (b.title) args.push(`--meta-title=${String(b.title).slice(0, 200)}`);

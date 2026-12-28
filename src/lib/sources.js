@@ -74,7 +74,10 @@ export async function addSource(body) {
 
   const cfg = getConfig();
   cfg.sources.push(src);
-  cfg.settings.activeSource = src.id;
+  // extra: show its channels next to the playlist in use instead of switching to it.
+  if (body.extra && cfg.settings.activeSource && getSource(cfg.settings.activeSource)) {
+    cfg.settings.extraSources = [...(cfg.settings.extraSources || []), src.id];
+  } else cfg.settings.activeSource = src.id;
   saveConfig();
   return src;
 }
@@ -96,7 +99,11 @@ export async function removeSource(id) {
   const i = cfg.sources.findIndex((s) => s.id === id);
   if (i < 0) throw new HttpError(404, 'Playlist not found');
   cfg.sources.splice(i, 1);
-  if (cfg.settings.activeSource === id) cfg.settings.activeSource = cfg.sources[0]?.id || null;
+  cfg.settings.extraSources = (cfg.settings.extraSources || []).filter((x) => x !== id);
+  if (cfg.settings.activeSource === id) {
+    cfg.settings.activeSource = cfg.sources[0]?.id || null;
+    cfg.settings.extraSources = cfg.settings.extraSources.filter((x) => x !== cfg.settings.activeSource);
+  }
   saveConfig();
   await catalog.forget(id);
   await epg.forget(id);

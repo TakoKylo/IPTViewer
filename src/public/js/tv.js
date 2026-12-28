@@ -117,7 +117,7 @@ export function createTV(app) {
     const c = player.info.compat;
     if (c) out.push(c.videoMode === 'encode' ? `Converted (${c.video})` : 'Converted audio');
     if (player.cur?.audioOnly) out.push('Radio');
-    if (it.arch && app.source?.type === 'xtream') out.push(`Catch-up ${it.arch}d`);
+    if (app.canCatchup(it)) out.push(`Catch-up ${it.arch}d`);
     if (sleepAt) out.push(`Sleep ${fmtMinutes(sleepAt - Date.now())}`);
     return out.map((t) => h('span', { class: t === 'Private' ? 'tag private' : 'tag', text: t }));
   }
@@ -194,7 +194,7 @@ export function createTV(app) {
         if (now?.[3]) add(h('div', { class: 'osd-desc', text: now[3] }));
         for (const p of (later || []).slice(0, 3)) add(h('div', { class: 'osd-next ellipsis', text: `${fmtTime(p[0])}  ${p[2]}` }));
       }
-      const canRestart = it.arch && app.source?.type === 'xtream' && now;
+      const canRestart = app.canCatchup(it) && now;
       const tHint = app.together?.inRoom ? ' · T room · E react' : game ? ' · T game stats' : '';
       add(h('div', { class: 'osd-hint', text: `OK channel list · ↑ ↓ change channel · → more info${tHint}${canRestart ? ' · R start over · C catch-up' : ''} · Hold OK for options` }));
     }
@@ -393,7 +393,7 @@ export function createTV(app) {
         prefs.setLast(src, { channel: item.id, group: app.liveGroup });
       }
       player.quality = prefs.ui('quality', 'auto');
-      player.playLive({ source: app.source, item, fmt: app.state.settings.liveFormat, ...modeOpts(item) });
+      player.playLive({ source: app.playSource(item), item, fmt: app.state.settings.liveFormat, ...modeOpts(item) });
       epg.one(item.id).then(() => {
         mediaMeta();
         if (tv.current === item && tv.watching) app.stats.sync();
@@ -414,7 +414,7 @@ export function createTV(app) {
       tv.mode = 'catchup';
       tv.prog = prog;
       clearSeek();
-      player.playCatchup({ source: app.source, item, prog, offset, ...modeOpts(item) });
+      player.playCatchup({ source: app.playSource(item), item, prog, offset, ...modeOpts(item) });
       mediaMeta();
       app.emit('channel', item);
       if (!tv.watching) tv.enterWatch();
@@ -426,7 +426,7 @@ export function createTV(app) {
       if (!item) return;
       if (item.room) return app.toast('A friend\'s picture cannot start over.');
       if (item.tw) return app.toast('Livestreams cannot start over here. Open the channel on twitch.tv (hold OK) to rewind.');
-      if (!item.arch || app.source?.type !== 'xtream') return app.toast('This channel has no catch-up, so it cannot start over.');
+      if (!app.canCatchup(item)) return app.toast('This channel has no catch-up, so it cannot start over.');
       const { now } = epg.nowNext(epg.get(item.id));
       if (!now) return app.toast('No programme information for this channel.');
       tv.playCatchup(item, now, 0);

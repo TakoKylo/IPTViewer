@@ -46,9 +46,43 @@ const lightQuery = window.matchMedia('(prefers-color-scheme: light)');
 
 const listeners = new Map();
 
+/**
+ * An extra playlist's channels, ready to go next to the active playlist's: ids become
+ * "x:<playlist>:<id>" (the server knows them by that). Groups go by their first name
+ * ("Animation;Kids" is "Animation"); a playlist with only one group gets one named after it.
+ */
+function extraChannels(s, d) {
+  const pre = `x:${s.id}:`;
+  const nameOf = new Map(d.categories.map((c) => [c.id, String(c.name).split(';')[0].trim() || c.name]));
+  const names = [...new Set(d.items.map((it) => nameOf.get(it.cat) || 'Uncategorized'))];
+  const catId = (name) => `${pre}g:${name}`;
+  return {
+    categories: names.map((n) => ({ id: catId(n), name: names.length > 1 ? `${s.name} · ${n}` : s.name })),
+    items: d.items.map((it) => ({ ...it, id: pre + it.id, cat: catId(nameOf.get(it.cat) || 'Uncategorized'), xsrc: s.id })),
+  };
+}
+
+/** The active playlist's channels followed by the extra playlists', numbered on from its last channel. */
+function withExtras(main, xs) {
+  if (!xs.length) return main;
+  let num = main.items.reduce((m, it) => Math.max(m, Number(it.num) || 0), 0);
+  const items = [...main.items];
+  const categories = [...main.categories];
+  for (const x of xs) {
+    categories.push(...x.categories);
+    for (const it of x.items) {
+      it.num = ++num;
+      items.push(it);
+    }
+  }
+  return { ...main, items, categories };
+}
+
 export const app = {
   state: null,
   source: null,
+  /** Other playlists whose channels show in Live TV too, in groups of their own (Settings → Playlists). */
+  extras: [],
   data: {},
   pending: {},
   view: null,
@@ -95,13 +129,36 @@ export const app = {
     const next = app.state.sources.find((s) => s.id === id) || app.state.sources[0] || LIVESTREAMS_ONLY;
     const changed = next?.id !== app.source?.id;
     app.source = next;
+    const extras = (app.state.settings.extraSources || [])
+      .filter((x) => x !== next.id)
+      .map((x) => app.state.sources.find((s) => s.id === x))
+      .filter(Boolean);
+    const extrasChanged = extras.map((s) => `${s.id}:${s.name}`).join() !== app.extras.map((s) => `${s.id}:${s.name}`).join();
+    app.extras = extras;
     if (changed) {
       app.tv.reset();
       app.data = {};
       app.liveGroup = next ? prefs.last(next.id).group || null : null;
       epg.setSource(next?.id || null);
+    } else if (extrasChanged) {
+      app.data = {}; // Live TV and the guide load the channels again when they open
     }
     return changed;
+  },
+
+  /** The playlist a channel comes from (an extra playlist's, or the one in use). */
+  sourceOf(it) {
+    return (it?.xsrc && app.extras.find((s) => s.id === it.xsrc)) || app.source;
+  },
+
+  /** The channel can replay past programmes (Xtream Codes catch-up). */
+  canCatchup(it) {
+    return !!it?.arch && !it.tw && app.sourceOf(it)?.type === 'xtream';
+  },
+
+  /** What the player opens a channel with: the stream slot of the playlist in use, the type of the channel's own. */
+  playSource(it) {
+    return { id: app.source.id, type: app.sourceOf(it).type };
   },
 
   /** Compatibility mode (ffmpeg) is available unless it is missing or switched off. */
@@ -125,9 +182,20 @@ export const app = {
     const src = app.source;
     if (!src) throw new Error('No playlist selected');
     if (app.data[kind]) return app.data[kind];
-    const key = `${src.id}:${kind}`;
+    const extras = src.type === LIVESTREAMS_ONLY.type ? [] : app.extras;
+    const extrasKey = extras.map((s) => s.id).join();
+    const key = `${src.id}:${kind}:${extrasKey}`;
+    // An extra playlist that fails to load is left out; the rest still show.
+    const loadExtra = (s) => api.channels(s.id).then((d) => extraChannels(s, d)).catch((err) => {
+      app.toast(`"${s.name}" could not be loaded: ${err.message}`, { error: true });
+      return null;
+    });
     // No playlist: an empty one, so Live TV shows just the Livestreams.
-    app.pending[key] ||= (src.type === LIVESTREAMS_ONLY.type ? Promise.resolve({ items: [], categories: [] }) : api.channels(src.id))
+    app.pending[key] ||= Promise.all([
+      src.type === LIVESTREAMS_ONLY.type ? Promise.resolve({ items: [], categories: [] }) : api.channels(src.id),
+      ...extras.map(loadExtra),
+    ])
+      .then(([main, ...xs]) => withExtras(main, xs.filter(Boolean)))
       .then((d) => {
         const counts = new Map();
         for (const it of d.items) counts.set(it.cat, (counts.get(it.cat) || 0) + 1);
@@ -138,7 +206,7 @@ export const app = {
           counts,
           lists: new Map(),
         };
-        if (app.source?.id === src.id) app.data[kind] = obj;
+        if (app.source?.id === src.id && app.extras.map((s) => s.id).join() === extrasKey) app.data[kind] = obj;
         return obj;
       })
       // Give the Twitch list a moment so the last channel can be resumed if it was a Twitch one

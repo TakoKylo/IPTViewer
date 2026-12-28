@@ -24,8 +24,9 @@ export const DEFAULT_UA = 'VLC/3.0.21 LibVLC/3.0.21';
 // compat: when to run channels through ffmpeg ('auto' = only channels that need it).
 // twitch: channels added by hand, and whether to include followed channels.
 // web: the built-in browser's ad blocker, and sites it is switched off for.
+// extraSources: other playlists whose channels Live TV shows next to the active one's.
 const defaultSettings = () => ({
-  activeSource: null, liveFormat: 'ts', userAgent: DEFAULT_UA, compat: 'auto', ffmpegPath: '',
+  activeSource: null, extraSources: [], liveFormat: 'ts', userAgent: DEFAULT_UA, compat: 'auto', ffmpegPath: '',
   twitch: { channels: [], follows: true },
   web: { adblock: true, allow: [], youtube: true },
   autoUpdate: true, // download updates by themselves (see updater.js)

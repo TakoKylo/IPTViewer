@@ -55,7 +55,7 @@ export function liveView(app) {
   const noGroups = () => (gQuery ? `No groups match "${gQuery}"` : '');
   /** The list without header rows (for zapping and menus). */
   const channelsOnly = () => list.filter((x) => !x._header);
-  const catchup = (it) => it?.arch && app.source?.type === 'xtream';
+  const catchup = (it) => app.canCatchup(it);
 
   function setZone(z) {
     zone = z;

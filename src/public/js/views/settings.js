@@ -61,6 +61,7 @@ export function settingsView(app) {
 
   function sourceCard(s) {
     const active = s.id === app.source?.id;
+    const extra = !active && app.extras.some((x) => x.id === s.id);
     const type = s.type === 'xtream' ? 'Xtream Codes' : s.file ? 'M3U file' : 'M3U playlist';
     const busy = (btn, text) => {
       btn.disabled = true;
@@ -71,7 +72,7 @@ export function settingsView(app) {
       busy(refreshBtn, 'Refreshing…');
       try {
         await api.refreshSource(s.id);
-        if (active) app.invalidate();
+        if (active || extra) app.invalidate();
         await app.reloadState();
         app.toast(`${s.name} updated`);
       } catch (err) {
@@ -87,6 +88,20 @@ export function settingsView(app) {
       app.toast(`Switched to ${s.name}`);
       app.showView('live', { force: true });
     });
+    // Another playlist's channels can show in Live TV next to the one in use, in groups of their own.
+    const extraBtn = !active && h('button', { class: 'btn small', html: icon(extra ? 'minus' : 'plus') }, h('span', { text: extra ? 'Hide from Live TV' : 'Show in Live TV' }));
+    if (extraBtn) extraBtn.addEventListener('click', async () => {
+      busy(extraBtn, extra ? 'Hiding…' : 'Adding…');
+      const ids = app.extras.map((x) => x.id).filter((id) => id !== s.id);
+      try {
+        await api.saveSettings({ extraSources: extra ? ids : [...ids, s.id] });
+        await app.reloadState();
+        app.toast(extra ? `${s.name} is no longer in Live TV` : `${s.name} added to Live TV, next to ${app.source.name}`);
+      } catch (err) {
+        app.toast(err.message, { error: true });
+      }
+      render();
+    });
     const removeBtn = h('button', { class: 'btn small danger', html: icon('trash') }, h('span', { text: 'Remove' }));
     removeBtn.addEventListener('click', async () => {
       const ok = await app.confirm({ title: `Remove "${s.name}"?`, text: 'Its channels, favorites and guide will be removed from this app. Your subscription is not affected.', ok: 'Remove', danger: true });
@@ -99,9 +114,10 @@ export function settingsView(app) {
     return h('div', { class: `src-card${active ? ' active' : ''}` },
       h('div', { class: 'src-icon', html: icon(s.type === 'xtream' ? 'server' : s.file ? 'file' : 'link') }),
       h('div', { class: 'src-main' },
-        h('div', { class: 'src-name' }, h('span', { class: 'ellipsis', text: s.name }), active ? h('span', { class: 'badge mono', text: 'In use' }) : null),
+        h('div', { class: 'src-name' }, h('span', { class: 'ellipsis', text: s.name }),
+          active ? h('span', { class: 'badge mono', text: 'In use' }) : extra ? h('span', { class: 'badge soft', text: 'In Live TV' }) : null),
         h('div', { class: 'src-meta' }, h('span', { text: type }), h('span', { text: s.host || s.file || '' }), ...accountLine(s))),
-      h('div', { class: 'src-actions', 'data-row': '' }, useBtn, refreshBtn, removeBtn));
+      h('div', { class: 'src-actions', 'data-row': '' }, useBtn, extraBtn, refreshBtn, removeBtn));
   }
 
   // ---------------------------------------------------------------- add form
@@ -124,6 +140,8 @@ export function settingsView(app) {
     const epgUrl = h('input', { type: 'url', placeholder: 'Leave empty to use the guide from your provider', autocomplete: 'off', spellcheck: 'false' });
     const status = h('div', { class: 'form-status' });
     const submit = h('button', { type: 'submit', class: 'btn primary', html: icon('plus') }, h('span', { text: 'Add playlist' }));
+    // With a playlist in use, a new one can join it in Live TV instead of replacing it.
+    const extraBox = !first && app.hasPlaylist ? h('input', { type: 'checkbox', checked: true }) : null;
 
     const tabs = [['xtream', 'Xtream Codes login'], ['m3u', 'M3U link'], ['m3u-file', 'M3U file']];
     const tabBar = h('div', { class: 'tabs', 'data-row': '' }, tabs.map(([id, label]) => h('button', {
@@ -149,6 +167,8 @@ export function settingsView(app) {
       ...fields,
       field('Name (optional)', name),
       field('TV guide URL (optional)', epgUrl, 'An XMLTV link (.xml or .xml.gz). Only needed if your provider\'s guide is missing.'),
+      extraBox ? h('label', { class: 'check' }, extraBox, h('span', {}, `Show its channels next to ${app.source.name}`,
+        h('small', { text: 'They get groups of their own in Live TV and the TV Guide. Untick to switch to the new playlist instead.' }))) : null,
       h('div', { class: 'form-actions', 'data-row': '', style: { display: 'flex', gap: '0.8rem', alignItems: 'center' } },
         submit,
         !first ? h('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: () => { showForm = false; render(); } }) : null,
@@ -156,7 +176,7 @@ export function settingsView(app) {
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const body = { type: tab, name: name.value, epgUrl: epgUrl.value };
+      const body = { type: tab, name: name.value, epgUrl: epgUrl.value, extra: !!extraBox?.checked };
       if (tab === 'xtream') Object.assign(body, { server: server.value, username: user.value, password: pass.value });
       else if (tab === 'm3u') body.url = url.value;
       else {
@@ -175,7 +195,7 @@ export function settingsView(app) {
       try {
         const { source } = await api.addSource(body);
         await app.reloadState();
-        app.toast(`"${source.name}" added`);
+        app.toast(body.extra ? `"${source.name}" added next to ${app.source.name}` : `"${source.name}" added`);
         app.showView('live', { force: true });
       } catch (err) {
         submit.disabled = false;

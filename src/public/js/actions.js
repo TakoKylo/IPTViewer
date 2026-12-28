@@ -9,7 +9,7 @@ import { KEYS } from './keys.js';
 
 export function createActions(app) {
   const src = () => app.source.id;
-  const hasCatchup = (it) => !!it?.arch && app.source?.type === 'xtream';
+  const hasCatchup = (it) => app.canCatchup(it);
   const tv = () => app.tv;
 
   function replayCurrent(item) {
