@@ -1,5 +1,6 @@
-// npm run release: publish the built exes as a GitHub release, which installed apps then update to.
-// Run it after `npm run build`, with the changes committed and pushed. Needs the GitHub CLI (gh), signed in.
+// npm run release: publish the built exes and the Google TV app as a GitHub release, which installed apps then
+// update to. Run it after `npm run build` and `npm run build:tv`, with the changes committed and pushed. Needs the
+// GitHub CLI (gh), signed in. `npm run release -- --no-tv` leaves the TV app out; TVs then stay on their version.
 // The release notes are the version's section in CHANGELOG.md.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,9 +22,14 @@ function run(cmd, args, { quiet = false } = {}) {
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
-// 1. The exes for this version are built.
+// 1. The exes and the TV app for this version are built.
 const files = [`IPTViewer-Setup-${version}.exe`, `IPTViewer-Portable-${version}.exe`].map((f) => path.join(root, 'dist', f));
 for (const f of files) if (!fs.existsSync(f)) stop(`dist\\${path.basename(f)} is missing. Build first: npm run build`);
+if (!process.argv.includes('--no-tv')) {
+  const apk = path.join(root, 'dist', `IPTViewer-TV-${version}.apk`);
+  if (!fs.existsSync(apk)) stop(`dist\\${path.basename(apk)} is missing. Build it with npm run build:tv, or release without the TV app: npm run release -- --no-tv`);
+  files.push(apk);
+}
 
 // 2. Release notes.
 const changelog = fs.existsSync(path.join(root, 'CHANGELOG.md')) ? fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8') : '';

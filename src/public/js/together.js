@@ -8,7 +8,7 @@
 // Anyone in the room can change the sharer's channel (↑ ↓ in full screen, or pick one).
 // Networks with a strict (symmetric) NAT can't be reached directly: then a TURN relay set up in
 // Settings → Watch together carries the (still encrypted) connection. One side having it is enough.
-import { h, $, icon, matcher, isTextInput } from './util.js';
+import { h, $, icon, matcher, isTextInput, isTV } from './util.js';
 import { api } from './api.js';
 import { prefs } from './prefs.js';
 import * as epg from './epgcache.js';
@@ -922,7 +922,7 @@ export function createTogether(app) {
         mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
       } catch (err) {
         app.toast(err?.name === 'NotAllowedError'
-          ? 'IPTViewer can\'t use your microphone. Allow it in Windows Settings → Privacy & security → Microphone.'
+          ? `IPTViewer can't use your microphone. Allow it in ${isTV ? 'the TV\'s settings → Apps → IPTViewer → Permissions' : 'Windows Settings → Privacy & security → Microphone'}.`
           : 'No microphone found.', { error: true, ms: 5000 });
         return;
       }
@@ -1026,7 +1026,7 @@ export function createTogether(app) {
   const pClose = h('button', { class: 'st-x', title: 'Hide (T)', 'aria-label': 'Hide the room panel', tabindex: '-1', html: icon('close') });
   const pPeople = h('div', { class: 'wt-strip' });
   const pLines = h('div', { class: 'chat-lines wt-lines' });
-  const pInput = h('input', { type: 'text', class: 'wt-say-input', placeholder: 'Say something (press /)', maxlength: '500', spellcheck: 'false' });
+  const pInput = h('input', { type: 'text', class: 'wt-say-input', placeholder: isTV ? 'Say something' : 'Say something (press /)', maxlength: '500', spellcheck: 'false' });
   const pSend = h('button', { class: 'wt-send', title: 'Send', 'aria-label': 'Send', tabindex: '-1', html: icon('send') });
   const pReacts = h('div', { class: 'wt-reacts' }, REACTIONS.map((e) => h('button', { class: 'wt-react-btn', tabindex: '-1', title: `React ${e}`, text: e, onclick: (ev) => {
     ev.stopPropagation();

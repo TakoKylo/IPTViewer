@@ -3,6 +3,7 @@
 A Windows desktop app for watching live TV from your IPTV subscription, with a
 TV-style interface you can drive entirely from the keyboard or a remote.
 No subscription? Livestreams and YouTube work without one.
+There is a version for your TV as well: see [Google TV](#google-tv).
 
 - **Live TV**: groups, a channel list showing what's on now, a live preview, and full screen with a channel banner.
   Press OK in full screen for a channel list over the picture.
@@ -55,6 +56,57 @@ Settings → **About & updates** shows what it found, with **Check now** and the
 
 Each download is checked against the size and SHA-256 fingerprint GitHub lists for the file before it is used.
 IPTViewer only sends GitHub the usual request for the latest release (no account, nothing about what you watch).
+
+## Google TV
+
+`IPTViewer-TV-<version>.apk` is IPTViewer for TVs and streaming boxes with **Google TV** or **Android TV** (Android 8 or newer).
+It is the same app, made for the remote: Live TV, TV Guide, catch-up, Livestreams, game stats, YouTube, Web, Watch together and private mode.
+
+### Put it on your TV
+
+IPTViewer isn't on Google Play, so the TV asks for your permission once:
+
+1. Get the file onto the TV. Type its link from the Releases page into the **Downloader** app (free on Google Play),
+   or copy the file to a USB stick and open it with a file manager app.
+2. The TV says it isn't allowed to install unknown apps from there. Open the settings it offers, allow it for that app and go back.
+3. Choose **Install**. IPTViewer is now with your other apps.
+
+With `adb` it goes from your PC, when debugging is on in the TV's developer options:
+`adb connect <the TV's IP address>`, then `adb install IPTViewer-TV-<version>.apk`.
+
+Then add your channels like on the PC, with **Add an IPTV playlist** at the bottom of the groups.
+Long addresses are easier to type on a phone: the remote in the Google TV app has a keyboard, and you can paste there.
+
+New versions download by themselves here too. **Install the update** in Settings → About & updates starts it, and the TV asks you to confirm.
+
+### The remote
+
+The full list is in Settings → Remote & keyboard. A keyboard or mouse connected to the TV works too.
+
+| Button | Action |
+| --- | --- |
+| ↑ ↓ ← → | Move around · in full screen, ↑ ↓ change channel |
+| OK | Play channel · press again for full screen · in full screen: channel list |
+| Hold OK | Options. In full screen also: pause, previous channel, start over, chat, game stats, quality, picture size, sleep timer |
+| Back | Back · open the menu |
+| Hold Back | Open the menu from anywhere, YouTube and websites too. Back in the menu leaves the app |
+| CH + / − | Next / previous channel · in lists: a page up / down |
+| 0–9 | Jump to a channel number |
+| ↑ on the first channel | Search |
+| Info | Channel options · in full screen: what's on |
+| Red · green · yellow · blue | Chat, game stats or the room beside the picture · TV Guide · add / remove favorite · the same as Info |
+
+The TV's own **Guide** and **TV** buttons open Google's Live TV app. Apps can't change that.
+
+### What is different from the PC
+
+- **Dolby, DTS and MPEG-2** need no ffmpeg. The TV plays what it can, and IPTViewer decodes Dolby, DTS and MP2 sound for TVs that can't.
+  Whether a channel's picture plays (H.265, for example) depends on the TV.
+- **Home** stops the channel. It plays again when you come back. Where the TV has picture-in-picture, the options in full screen offer it.
+- **Watch together**: friends can't see channels in a format that only plays on the TV itself (Dolby sound or MPEG-2, for example). The app tells you when that happens.
+  Talking needs a microphone connected to the TV.
+- **Playlists** are added with a login or a link. A TV has no files to pick.
+- **Private mode** needs an up-to-date *Android System WebView* to open websites. Google Play updates it.
 
 ## Channels that need converting (Dolby audio, MPEG-2)
 
@@ -329,20 +381,24 @@ Media keys (play/pause, next/previous track) also work, and the mouse shows an o
 npm install
 npm start              # run the app
 npm run build          # build installer + portable exe into dist/
+npm run build:tv       # build the Google TV app into dist/ (needs the Android SDK, see tv/README.md)
 npm run icons          # regenerate the app icon
 npm run server         # run only the internal server (debugging) on http://127.0.0.1:8732
-npm run release        # publish the built exes as a GitHub release (see below)
+npm run release        # publish the built exes and the Google TV app as a GitHub release (see below)
 ```
 
 Making a release (needs the GitHub CLI, `gh`, signed in):
 
 1. Raise `version` in `package.json` and add a `## <version>` section to `CHANGELOG.md`. That section becomes the release notes the app shows.
-2. `npm run build`, then commit and push.
-3. `npm run release`. It checks that the exes match the version, the changes are committed and pushed, and that the version isn't published yet,
-   then creates the release `v<version>` with the Setup and Portable exes. Installed apps find it within 6 hours.
+2. `npm run build` and `npm run build:tv`, then commit and push.
+3. `npm run release`. It checks that the files match the version, the changes are committed and pushed, and that the version isn't published yet,
+   then creates the release `v<version>` with the Setup and Portable exes and the TV app. Installed apps find it within 6 hours.
+   `npm run release -- --no-tv` leaves the TV app out; TVs then stay on the version they have.
 
 Source layout:
 
 - `src/electron-main.js`: the desktop window. `src/web-main.js`: the Web section's browser session, ad blocker and Twitch sign-in.
 - `src/server.js` and `src/lib/`: playlists, guide, catch-up, the stream proxy, ffmpeg conversion (`transcode.js`), Twitch (`twitch.js`), the Watch together relay (`relay.js`) and updates (`updater.js`).
 - `src/public/`: the interface.
+- `tv/`: the Google TV app. It uses `src/server.js`, `src/lib/` and `src/public/` as they are, so most changes there reach both apps.
+  [tv/README.md](tv/README.md) explains how it works and how to build it.

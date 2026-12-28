@@ -1,7 +1,7 @@
 // Live TV controller: tuning, channel zapping, full-screen "watch" mode (info
 // banner, channel list overlay, mouse control bar), catch-up playback,
 // picture size, picture-in-picture, sleep timer and typed channel numbers.
-import { h, $, fmtTime, fmtDuration, fmtMinutes, fmtDay, logoBox, setLogo, icon } from './util.js';
+import { h, $, fmtTime, fmtDuration, fmtMinutes, fmtDay, logoBox, setLogo, icon, isTV } from './util.js';
 import { prefs } from './prefs.js';
 import * as epg from './epgcache.js';
 import { openChannelOverlay } from './overlay.js';
@@ -143,7 +143,7 @@ export function createTV(app) {
           h('span', { class: 'badge together', html: `${icon('users')}Together` }),
           h('span', { class: 'ellipsis', text: n?.catchup || n?.title || it.name })),
         h('div', { class: 'osd-next ellipsis', text: [`Shared by ${it.room.by}`, n?.game, n?.paused ? 'Paused' : ''].filter(Boolean).join(' · ') }),
-        h('div', { class: 'osd-hint', text: '↑ ↓ change channel · OK pick a channel · T people and chat · E react · / type' }));
+        h('div', { class: 'osd-hint', text: isTV ? '↑ ↓ change channel · OK pick a channel · Hold OK for people, chat and reactions' : '↑ ↓ change channel · OK pick a channel · T people and chat · E react · / type' }));
     } else if (it.tw) {
       const t = it.tw;
       add(
@@ -151,7 +151,7 @@ export function createTV(app) {
           t.live ? h('span', { class: 'badge', text: 'Live' }) : h('span', { class: 'badge soft', text: 'Offline' }),
           h('span', { class: 'ellipsis', text: t.live ? t.title || it.name : 'This channel is offline right now' })),
         t.live ? h('div', { class: 'osd-next ellipsis', text: [t.game, twStats(it)].filter(Boolean).join(' · ') }) : null,
-        h('div', { class: 'osd-hint', text: `OK channel list · ↑ ↓ change channel · T ${app.together?.inRoom ? 'room' : 'chat'}${player.levels().length > 1 ? ' · Q quality' : ''} · Hold OK for options` }));
+        h('div', { class: 'osd-hint', text: isTV ? 'OK channel list · ↑ ↓ change channel · Hold OK for chat, quality and more' : `OK channel list · ↑ ↓ change channel · T ${app.together?.inRoom ? 'room' : 'chat'}${player.levels().length > 1 ? ' · Q quality' : ''} · Hold OK for options` }));
     } else if (tv.mode === 'catchup' && tv.prog) {
       const p = tv.prog;
       const dur = p[1] - p[0];
@@ -172,7 +172,7 @@ export function createTV(app) {
           track,
           h('span', { class: 'osd-pos', text: fmtDuration(dur / 1000) })),
         expanded && p[3] ? h('div', { class: 'osd-desc', text: p[3] }) : null,
-        h('div', { class: 'osd-hint', text: '← → −/+ 1 min · PgUp/PgDn −/+ 10 min · OK pause · L back to live · Esc leave full screen' }));
+        h('div', { class: 'osd-hint', text: isTV ? '← → −/+ 1 min · OK pause · Hold OK for options, back to live' : '← → −/+ 1 min · PgUp/PgDn −/+ 10 min · OK pause · L back to live · Esc leave full screen' }));
     } else {
       const { now, next, later } = epg.nowNext(epg.get(it.id));
       add(
@@ -196,7 +196,7 @@ export function createTV(app) {
       }
       const canRestart = app.canCatchup(it) && now;
       const tHint = app.together?.inRoom ? ' · T room · E react' : game ? ' · T game stats' : '';
-      add(h('div', { class: 'osd-hint', text: `OK channel list · ↑ ↓ change channel · → more info${tHint}${canRestart ? ' · R start over · C catch-up' : ''} · Hold OK for options` }));
+      add(h('div', { class: 'osd-hint', text: isTV ? `OK channel list · ↑ ↓ change channel · → more info · Hold OK for ${canRestart ? 'start over, catch-up and more' : 'options'}` : `OK channel list · ↑ ↓ change channel · → more info${tHint}${canRestart ? ' · R start over · C catch-up' : ''} · Hold OK for options` }));
     }
     osd.classList.toggle('expanded', expanded);
     osd.replaceChildren(
@@ -241,9 +241,19 @@ export function createTV(app) {
         return true;
       }
       const catchup = tv.mode === 'catchup';
+      // The remote can't reach the buttons on the picture: OK does what the first one does.
+      if (isTV && k === 'Enter' && player.state === 'error') {
+        player.retry();
+        return true;
+      }
+      if (isTV && k === 'Enter' && player.state === 'ended') {
+        tv.goLive();
+        return true;
+      }
       switch (k) {
         case 'ArrowUp': case 'ChannelUp': case 'MediaTrackNext': tv.zap(1); return true;
         case 'ArrowDown': case 'ChannelDown': case 'MediaTrackPrevious': tv.zap(-1); return true;
+        case 'MediaFastForward': case 'MediaRewind': if (catchup) tv.seekBy(k === 'MediaRewind' ? -60e3 : 60e3); return true;
         case 'PageUp': if (catchup) tv.seekBy(10 * 60e3); else tv.zap(1); return true;
         case 'PageDown': if (catchup) tv.seekBy(-10 * 60e3); else tv.zap(-1); return true;
         case 'Enter':
@@ -261,7 +271,7 @@ export function createTV(app) {
         case 'Escape': case 'GoBack': tv.exitWatch(); return true;
         case 'Backspace': tv.lastChannel(); return true;
         case 'EnterLong': if (tv.current) app.actions.channelMenu(tv.current); return true;
-        case 'f': case 'F': tv.toggleFav(); return true;
+        case 'f': case 'F': case 'ColorF2Yellow': tv.toggleFav(); return true;
         case 'g': case 'G': tv.exitWatch(); app.showView('guide'); return true;
         case 'm': case 'M': case 'AudioVolumeMute': app.toggleMute(); return true;
         case '+': case '=': app.volume(0.05); return true;
@@ -625,7 +635,11 @@ export function createTV(app) {
 
     cycleSleep() {
       const left = sleepAt ? (sleepAt - Date.now()) / 60e3 : 0;
-      const next = SLEEP_STEPS.find((m) => m > left + 1);
+      tv.setSleep(SLEEP_STEPS.find((m) => m > left + 1));
+    },
+
+    /** Stop playing after this many minutes (none: never). */
+    setSleep(next) {
       clearTimeout(sleepTimer);
       clearTimeout(sleepWarn);
       if (!next || !tv.current) {
@@ -633,7 +647,7 @@ export function createTV(app) {
         app.toast('Sleep timer off');
       } else {
         sleepAt = Date.now() + next * 60e3;
-        sleepWarn = setTimeout(() => app.toast('Playback stops in 1 minute (sleep timer). Press S to add time.', { ms: 8000 }), (next - 1) * 60e3);
+        sleepWarn = setTimeout(() => app.toast(`Playback stops in 1 minute (sleep timer). ${isTV ? 'Hold OK' : 'Press S'} to add time.`, { ms: 8000 }), (next - 1) * 60e3);
         sleepTimer = setTimeout(() => {
           sleepAt = 0;
           tv.stop();
@@ -642,6 +656,12 @@ export function createTV(app) {
         app.toast(`Sleep timer: ${fmtMinutes(next * 60e3)}`);
       }
       if (tv.watching) tv.banner();
+    },
+
+    sleepSteps: SLEEP_STEPS,
+
+    get aspectLabel() {
+      return ASPECTS.find((a) => a[0] === prefs.ui('aspect', 'contain'))?.[1] || ASPECTS[0][1];
     },
 
     get sleepAt() {

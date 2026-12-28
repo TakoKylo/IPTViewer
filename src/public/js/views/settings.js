@@ -1,6 +1,6 @@
 // Settings: playlists (add / switch / refresh / remove), appearance, playback, livestreams (Twitch), Web, privacy, TV guide, shortcuts.
 // A list of sections on the left follows the scroll position and the keyboard focus; clicking one jumps to it.
-import { h, icon, fmtTime, fmtDay, isTextInput, logoBox, setLogo } from '../util.js';
+import { h, icon, fmtTime, fmtDay, isTextInput, logoBox, setLogo, isTV } from '../util.js';
 import { prefs } from '../prefs.js';
 import { KEYS } from '../keys.js';
 import { api } from '../api.js';
@@ -8,7 +8,6 @@ import * as epg from '../epgcache.js';
 import { viewers, langName, TOP_LANGS } from '../twitch.js';
 import { openMenu } from '../menu.js';
 import { relayWorks } from '../together.js';
-
 
 function fmtDate(ms) {
   return new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
@@ -26,7 +25,11 @@ export function settingsView(app) {
   let twSecEl = null;
   let privateBox = null;
   let navEl = null;
+  let at = 0; // the button the arrow keys were on last
   let pinned = null; // section picked in the left list, kept highlighted until the user scrolls or presses a key
+
+  /** A web link: in your browser, or on a TV in the Web section. */
+  const openLink = (url) => (isTV ? app.openWeb(url) : window.open(url, '_blank'));
 
   /** A settings section with an entry in the left list. */
   const sec = (id, label, navIcon, ...kids) => h('section', { 'data-section': id, 'data-nav': label, 'data-icon': navIcon }, ...kids);
@@ -38,7 +41,8 @@ export function settingsView(app) {
     const list = focusables();
     if (!list.length) return;
     const i = list.indexOf(document.activeElement);
-    const next = list[i < 0 ? 0 : Math.max(0, Math.min(list.length - 1, i + dir))];
+    at = Math.max(0, Math.min(list.length - 1, i < 0 ? at : i + dir));
+    const next = list[at];
     next.focus();
     next.scrollIntoView({ block: 'nearest' });
     spy(); // focus events can lag when the window is in the background
@@ -143,7 +147,7 @@ export function settingsView(app) {
     // With a playlist in use, a new one can join it in Live TV instead of replacing it.
     const extraBox = !first && app.hasPlaylist ? h('input', { type: 'checkbox', checked: true }) : null;
 
-    const tabs = [['xtream', 'Xtream Codes login'], ['m3u', 'M3U link'], ['m3u-file', 'M3U file']];
+    const tabs = [['xtream', 'Xtream Codes login'], ['m3u', 'M3U link'], ...(isTV ? [] : [['m3u-file', 'M3U file']])]; // a TV has no files to pick
     const tabBar = h('div', { class: 'tabs', 'data-row': '' }, tabs.map(([id, label]) => h('button', {
       type: 'button',
       class: id === tab ? 'on' : '',
@@ -296,7 +300,7 @@ export function settingsView(app) {
         h('label', { text: 'User agent' }),
         h('div', { style: { display: 'flex', gap: '0.6rem' }, 'data-row': '' }, h('div', { style: { flex: 1, display: 'flex' } }, ua), saveUa, resetUa),
         h('div', { class: 'hint', text: 'Some providers only allow certain players. Change this only if your provider tells you to.' })),
-      compatBlock,
+      isTV ? null : compatBlock, // the TV app's player uses the TV's own decoders
       startBlock);
   }
 
@@ -339,7 +343,7 @@ export function settingsView(app) {
     const tw = app.twitch;
     const kids = [
       h('h2', { text: 'Livestreams' }),
-      h('p', { class: 'lead', text: 'Add Twitch channels here. They appear in a "Livestreams" group in Live TV and the TV Guide, live ones first, with the top live channels on Twitch below them. In full screen, T shows the chat and Q changes the quality.' }),
+      h('p', { class: 'lead', text: `Add Twitch channels here. They appear in a "Livestreams" group in Live TV and the TV Guide, live ones first, with the top live channels on Twitch below them. ${isTV ? 'In full screen, hold OK for the chat and the quality.' : 'In full screen, T shows the chat and Q changes the quality.'}` }),
     ];
     // Sign-in
     if (tw.auth) {
@@ -650,17 +654,19 @@ export function settingsView(app) {
     if (relayTab === 'cloudflare') {
       const keyId = h('input', { type: 'text', autocomplete: 'off', spellcheck: 'false' });
       const token = h('input', { type: 'password', autocomplete: 'off' });
-      extra = h('button', { type: 'button', class: 'btn', html: icon('external') }, h('span', { text: 'Open Cloudflare' }));
-      extra.addEventListener('click', () => window.open('https://dash.cloudflare.com/', '_blank'));
+      if (!isTV) {
+        extra = h('button', { type: 'button', class: 'btn', html: icon('external') }, h('span', { text: 'Open Cloudflare' }));
+        extra.addEventListener('click', () => openLink('https://dash.cloudflare.com/'));
+      }
       fields = [
         h('ol', { class: 'wt-steps' },
-          h('li', { text: 'Make a free Cloudflare account (no card needed) and sign in.' }),
+          h('li', { text: `${isTV ? 'On your phone or computer, open dash.cloudflare.com, make' : 'Make'} a free Cloudflare account (no card needed) and sign in.` }),
           h('li', { text: 'In the dashboard, open Realtime → TURN Server and create a TURN key.' }),
           h('li', { text: 'Copy its Turn Token ID and API token into the boxes below, then press Save.' })),
         h('p', { class: 'hint wt-free', text: 'The free plan includes 1,000 GB a month: about 500 hours of a friend watching through the relay.' }),
         h('div', { class: 'field-row' },
           field('Turn Token ID', keyId),
-          field('API token', token, 'Stays on this PC. Friends\' apps never see it.')),
+          field('API token', token, `Stays on this ${isTV ? 'TV' : 'PC'}. Friends' apps never see it.`)),
       ];
       read = () => ({ kind: 'cloudflare', keyId: keyId.value, token: token.value });
     } else {
@@ -718,7 +724,7 @@ export function settingsView(app) {
     return sec('privacy', 'Privacy', 'shield',
       h('h2', { text: 'Privacy' }),
       h('p', { class: 'lead', text: `In private mode nothing you watch or browse is saved. Channels don't go into Recently watched and don't reopen the next time you start the app.${web} Livestreams play without your Twitch account.` }),
-      h('label', { class: 'check' }, privateBox, h('span', {}, 'Private mode', h('small', { text: 'Or press Ctrl+Shift+N anywhere in the app. It stays on until you switch it off or close the app.' }))),
+      h('label', { class: 'check' }, privateBox, h('span', {}, 'Private mode', h('small', { text: `${isTV ? 'It' : 'Or press Ctrl+Shift+N anywhere in the app. It'} stays on until you switch it off or close the app.` }))),
       h('label', { class: 'check' }, always, h('span', {}, 'Always start in private mode', h('small', { text: 'Private mode is on every time IPTViewer opens' }))),
       h('div', { 'data-row': '', style: { display: 'flex', gap: '0.6rem', marginTop: '1rem' } }, clear),
       h('p', { class: 'lead', style: { marginTop: '0.6rem' }, text: app.native
@@ -787,10 +793,10 @@ export function settingsView(app) {
     } else if (st.status === 'ready') {
       ic = 'download';
       title = `IPTViewer ${v} is ready`;
-      sub = st.mode === 'installed'
+      sub = st.mode === 'tv' ? 'Google TV asks you to confirm it.' : st.mode === 'installed'
         ? (st.auto ? 'It installs when you close IPTViewer. Or restart now.' : 'Restart IPTViewer to install it.')
         : 'Restart to switch to it. The old exe is deleted once it has closed.';
-      if (app.native) buttons.push(btn('restart', 'Restart to update', 'restart', () => u.install(), true));
+      if (app.native) buttons.push(btn('restart', isTV ? 'Install the update' : 'Restart to update', isTV ? 'download' : 'restart', () => u.install(), true));
     } else if (st.status === 'available') {
       ic = 'download';
       color = 'var(--text)';
@@ -814,8 +820,8 @@ export function settingsView(app) {
       sub = 'Looks for new versions a little after it starts, then every 6 hours.';
     }
     if (!['checking', 'downloading'].includes(st.status)) buttons.push(btn('check', 'Check now', 'refresh', () => u.check()));
-    if (st.latest) buttons.push(btn('notes', 'What\'s new', 'external', () => window.open(st.latest.url)));
-    buttons.push(btn('releases', 'All releases', 'external', () => window.open(st.releasesUrl)));
+    if (st.latest) buttons.push(btn('notes', 'What\'s new', 'external', () => openLink(st.latest.url)));
+    buttons.push(btn('releases', 'All releases', 'external', () => openLink(st.releasesUrl)));
 
     const kids = [h('div', { class: 'upd-line', 'data-row': '' },
       ic ? h('span', { class: 'upd-ic', style: { color }, html: icon(ic) }) : h('div', { class: 'spinner' }),
@@ -828,7 +834,7 @@ export function settingsView(app) {
     if (st.mode !== 'source') {
       const auto = h('input', { type: 'checkbox', checked: st.auto, 'data-k': 'auto' });
       auto.addEventListener('change', () => u.setAuto(auto.checked));
-      kids.push(h('label', { class: 'check' }, auto, h('span', {}, 'Update automatically', h('small', { text: st.mode === 'installed'
+      kids.push(h('label', { class: 'check' }, auto, h('span', {}, 'Update automatically', h('small', { text: st.mode === 'tv' ? 'New versions download in the background. IPTViewer tells you when one is ready to install.' : st.mode === 'installed'
         ? 'New versions download in the background and install when you close IPTViewer.'
         : 'New versions download next to this exe. Restart to switch to them; the old exe is then deleted.' }))));
     }
@@ -849,7 +855,7 @@ export function settingsView(app) {
       h('div', { class: 'radio-row', 'data-row': '' },
         opt('dark', 'Dark', 'Jet black'),
         opt('light', 'Light', 'White'),
-        opt('system', 'Match Windows', 'Follows your Windows setting')));
+        isTV ? null : opt('system', 'Match Windows', 'Follows your Windows setting')));
   }
 
   function guideSection() {
@@ -953,13 +959,14 @@ export function settingsView(app) {
     const sources = app.state.sources;
     const first = !sources.length;
     const active = document.activeElement;
-    const hadFocus = root.contains(active);
+    const hadFocus = root.contains(active) || (isTV && active === document.body && !app.railOpen); // a remote needs a place to start
     inner.replaceChildren(...[
       first
         ? h('div', { class: 'welcome' },
           h('h1', { text: 'Welcome to IPTViewer' }),
-          h('p', { text: 'Add your IPTV subscription to watch TV channels. You can sign in with the Xtream Codes details from your provider, or use an M3U playlist link or file.' }),
+          h('p', { text: `Add your IPTV subscription to watch TV channels. You can sign in with the Xtream Codes details from your provider, or use an M3U playlist link${isTV ? '' : ' or file'}.` }),
           h('p', { text: 'No subscription? Livestreams work without one: Twitch\'s top live channels, and any channels you add in Settings → Livestreams.' }),
+          isTV ? h('p', { text: 'Long addresses are easier to type on a phone: the remote in the Google TV app has a keyboard, and you can paste there.' }) : null,
           h('div', { 'data-row': '', style: { display: 'flex', gap: '0.8rem', marginTop: '0.4rem' } },
             h('button', { type: 'button', class: 'btn', html: icon('tv'), onclick: () => app.showView('live') }, h('span', { text: 'Watch Livestreams' }))))
         : null,
@@ -967,7 +974,7 @@ export function settingsView(app) {
         ? sec('playlists', 'Playlists', 'list',
           h('h2', { text: 'Playlists' }),
           h('div', { class: 'src-list' }, sources.map(sourceCard)),
-          !showForm ? h('button', { class: 'btn', style: { marginTop: '1rem' }, html: icon('plus'), onclick: () => { showForm = true; render(); move(1); } }, h('span', { text: 'Add another playlist' })) : null)
+          !showForm ? h('button', { class: 'btn', style: { marginTop: '1rem' }, html: icon('plus'), onclick: () => { showForm = true; render(); root.querySelector('.form .tabs .on').focus(); } }, h('span', { text: 'Add another playlist' })) : null)
         : null,
       first || showForm ? h('section', {}, first ? h('h2', { text: 'Add your playlist' }) : h('h2', { text: 'Add a playlist' }), addForm(first)) : null,
       appearanceSection(),
@@ -985,9 +992,11 @@ export function settingsView(app) {
         updatesBlock(),
         h('p', { class: 'lead', text: app.state.vlc
           ? 'VLC is installed: channels that won\'t play here can be opened in VLC from the error screen.'
-          : 'Tip: install VLC media player to get an "Open in VLC" option for channels the built-in player cannot decode.' }),
-        h('p', { class: 'lead', text: `Your playlists, favorites and settings are stored in ${app.state.dataDir}` }),
-        h('p', { class: 'lead', text: `If something goes wrong, details are written to ${app.state.dataDir}\\logs\\main.log` })),
+          : `Tip: install VLC ${isTV ? 'from Google Play' : 'media player'} to get an "Open in VLC" option for channels the built-in player cannot decode.` }),
+        h('p', { class: 'lead', text: `Your playlists, favorites and settings are stored ${isTV ? 'on this TV, inside the app' : `in ${app.state.dataDir}`}` }),
+        isTV
+          ? h('button', { class: 'btn small', text: 'Open-source licences', onclick: () => app.showLicences() })
+          : h('p', { class: 'lead', text: `If something goes wrong, details are written to ${app.state.dataDir}\\logs\\main.log` })),
     ].filter(Boolean));
     root.classList.toggle('first', first);
     renderNav();

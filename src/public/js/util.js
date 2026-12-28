@@ -1,5 +1,8 @@
 // Small DOM and formatting helpers shared by all views.
 
+/** This is the TV app (see tv/README.md): a remote instead of a keyboard and mouse, and no Windows around it. */
+export const isTV = !!window.native?.tv;
+
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {

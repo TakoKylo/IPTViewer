@@ -1,5 +1,5 @@
 // TV Guide: a timeline grid of channels x programmes with a live preview.
-import { h, icon, logoBox, setLogo, fmtTime, fmtDay, fmtMinutes } from '../util.js';
+import { h, icon, logoBox, setLogo, fmtTime, fmtDay, fmtMinutes, isTV } from '../util.js';
 import { prefs } from '../prefs.js';
 import { VGrid } from '../vgrid.js';
 import * as epg from '../epgcache.js';
@@ -31,6 +31,7 @@ export function guideView(app) {
   let groups = [];
   let gi = 0;
   let list = [];
+  let onGroups = false; // TV: the remote is on the group buttons, above the first channel
   let viewStart = floor30(Date.now());
   let focusTime = Date.now();
   let ro = null;
@@ -143,7 +144,7 @@ export function guideView(app) {
     const kids = [h('div', { class: 'prog-chan' }, logo, h('span', { class: 'ellipsis', text: `${it.num ?? ''}  ${it.name}` }))];
     if (p) {
       const live = p[0] <= now && p[1] > now;
-      const hint = live ? (app.canCatchup(it) ? 'OK: watch · I: details & start over' : 'OK: watch')
+      const hint = live ? (app.canCatchup(it) ? `OK: watch · ${isTV ? 'hold OK: start over, catch-up and more' : 'I: details & start over'}` : 'OK: watch')
         : p[0] > now ? (prefs.hasReminder(app.source.id, it.id, p[0]) ? 'Reminder set · OK: details' : 'OK: details & reminder')
           : replayable(it, p) ? 'OK: watch from the start (catch-up)' : 'OK: details';
       kids.push(
@@ -190,6 +191,12 @@ export function guideView(app) {
       if (groups[i].count) break;
     }
     setGroup(i);
+  }
+
+  function focusGroups(on) {
+    onGroups = on;
+    infoEl.querySelector('.guide-group').classList.toggle('focus', on);
+    grid.setFocused(!on);
   }
 
   /** Move to the previous/next programme in the focused row. Returns false at the left edge. */
@@ -405,8 +412,13 @@ export function guideView(app) {
         tv.commitNumber();
         return true;
       }
+      if (onGroups) {
+        if (k === 'ArrowLeft' || k === 'ArrowRight') changeGroup(k === 'ArrowLeft' ? -1 : 1);
+        else focusGroups(false);
+        return k !== 'GoBack';
+      }
       switch (k) {
-        case 'ArrowUp': grid.move(0, -1); return true;
+        case 'ArrowUp': if (!grid.move(0, -1) && isTV) focusGroups(true); return true;
         case 'ArrowDown': grid.move(0, 1); return true;
         case 'PageUp': grid.page(-1); return true;
         case 'PageDown': grid.page(1); return true;
@@ -415,6 +427,7 @@ export function guideView(app) {
         case 'Enter': play(grid.cursor); return true;
         case 'EnterLong': if (list[grid.cursor]) app.actions.channelMenu(list[grid.cursor], { list }); return true;
         case 'i': case 'I': case 'Info': details(grid.cursor); return true;
+        case 'ColorF2Yellow': if (list[grid.cursor]) tv.toggleFav(list[grid.cursor]); return true;
         case '[': case ',': changeGroup(-1); return true;
         case ']': case '.': changeGroup(1); return true;
         case 'Home': goNow(); return true;

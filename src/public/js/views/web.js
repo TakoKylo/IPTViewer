@@ -4,7 +4,7 @@
 //   Back goes back a page, Esc goes up to the address bar, hold OK for options.
 // The page stays open while you use the rest of the app.
 // In private mode pages open in a separate in-memory session, deleted when private mode ends.
-import { h, $, icon } from '../util.js';
+import { h, $, icon, isTV } from '../util.js';
 import { prefs } from '../prefs.js';
 import { openMenu } from '../menu.js';
 import { api } from '../api.js';
@@ -67,7 +67,9 @@ function createShell(app) {
       startTitle,
       startLead,
       tiles,
-      h('p', { class: 'dim web-keys', text: 'With the keyboard or remote: arrows move the pointer, OK clicks, Back goes back, Esc goes to the address bar, hold OK for options.' })));
+      h('p', { class: 'dim web-keys', text: isTV
+        ? 'Arrows move the pointer and scroll at the edges, OK clicks, Back goes back a page, hold OK for options.'
+        : 'With the keyboard or remote: arrows move the pointer, OK clicks, Back goes back, Esc goes to the address bar, hold OK for options.' })));
   const cursor = h('div', { class: 'web-cursor hidden' });
   const hint = h('div', { class: 'web-hint hidden' });
   const errorBox = h('div', { class: 'web-error hidden' });
@@ -342,7 +344,7 @@ function createShell(app) {
     setZone('page');
     if (!prefs.ui('webPointerHint')) {
       prefs.setUi('webPointerHint', true);
-      showHint('Keyboard / remote: arrows move the pointer, OK clicks, Esc for the address bar', 6000);
+      showHint(isTV ? 'Arrows move the pointer, OK clicks, hold OK for the address bar and more' : 'Keyboard / remote: arrows move the pointer, OK clicks, Esc for the address bar', 6000);
     }
   }
 
@@ -487,7 +489,7 @@ function createShell(app) {
     setTimeout(async () => {
       let editable = false;
       try {
-        editable = await wv.executeJavaScript('(() => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); })()');
+        editable = wv.isTyping ? await wv.isTyping() : await wv.executeJavaScript('(() => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); })()');
       } catch {
         editable = false;
       }
@@ -498,7 +500,7 @@ function createShell(app) {
         zone = 'native';
         paint();
         if (document.activeElement !== wv) wv.focus();
-        showHint('Typing on the page. Press Esc when you are done.', 0);
+        if (!isTV) showHint('Typing on the page. Press Esc when you are done.', 0);
       } else if (document.activeElement === wv) {
         wv.blur();
         sink.focus({ preventScroll: true });
@@ -515,6 +517,7 @@ function createShell(app) {
       subtitle: url,
       side: true,
       items: [
+        ...(isTV ? [{ label: 'Type an address', icon: 'search', action: () => address.focus() }] : []),
         { label: 'Back', icon: 'left', disabled: !(ready && wv.canGoBack()), action: () => goBack() },
         { label: 'Forward', icon: 'right', disabled: !(ready && wv.canGoForward()), action: () => goForward() },
         { label: 'Reload', icon: 'refresh', action: () => reload() },
@@ -523,7 +526,7 @@ function createShell(app) {
         { label: 'Bigger text', sub: `Zoom ${Math.round(zoom * 100)}%`, icon: 'plus', keepOpen: false, action: () => wv.setZoomFactor(clamp(zoom + 0.25, 0.5, 3)) },
         { label: 'Smaller text', icon: 'minus', action: () => wv.setZoomFactor(clamp(zoom - 0.25, 0.5, 3)) },
         { label: 'Ad blocker…', icon: 'shield', action: () => adblockMenu() },
-        { label: 'Open in your browser', icon: 'external', disabled: !/^https?:/i.test(url), action: () => window.open(url) },
+        ...(isTV ? [] : [{ label: 'Open in your browser', icon: 'external', disabled: !/^https?:/i.test(url), action: () => window.open(url) }]),
       ],
     });
   }

@@ -4,7 +4,7 @@ import { openMenu } from './menu.js';
 import { prefs } from './prefs.js';
 import { api } from './api.js';
 import * as epg from './epgcache.js';
-import { h, icon, fmtTime, fmtDay, fmtMinutes } from './util.js';
+import { h, icon, fmtTime, fmtDay, fmtMinutes, isTV } from './util.js';
 import { KEYS } from './keys.js';
 
 export function createActions(app) {
@@ -39,11 +39,12 @@ export function createActions(app) {
     items.push({ label: fav ? 'Remove from Favorites' : 'Add to Favorites', icon: fav ? 'starOutline' : 'star', action: () => t.toggleFav(item) });
     if (favMove && fav) items.push({ label: 'Move in Favorites', sub: 'Use ↑ ↓, then OK', icon: 'move', action: () => app.emit('fav-move', item) });
     if (playing && tw.live) {
-      items.push({ label: app.chat.open ? 'Hide chat' : 'Show chat', sub: 'Read-only chat beside the video (T)', icon: 'chat', action: () => { if (!t.watching) t.enterWatch(); t.toggleChat(); } });
+      items.push({ label: app.chat.open ? 'Hide chat' : 'Show chat', sub: `Read-only chat beside the video${isTV ? '' : ' (T)'}`, icon: 'chat', action: () => { if (!t.watching) t.enterWatch(); t.toggleChat(); } });
       if (app.player.levels().length > 1) items.push({ label: 'Quality', sub: qualityLabel(), icon: 'quality', action: () => qualityMenu() });
     }
     if (app.native) items.push({ label: 'Open on twitch.tv', sub: 'In the Web section: chat, rewind, follow', icon: 'globe', action: () => app.openWeb(`https://www.twitch.tv/${tw.login}`) });
-    items.push({ label: 'Copy channel link', icon: 'copy', action: () => app.copyLink(item) });
+    if (!isTV) items.push({ label: 'Copy channel link', icon: 'copy', action: () => app.copyLink(item) });
+    items.push(...watchItems(item));
     if (tw.top) {
       items.push({
         label: 'Add to Livestreams',
@@ -83,6 +84,36 @@ export function createActions(app) {
     });
   }
 
+  /** On the TV, things the PC has buttons and keys for in full screen: they are in the menu of the channel that plays. */
+  function watchItems(item) {
+    const t = tv();
+    if (!isTV || !t.watching || t.current?.id !== item.id) return [];
+    const { player } = app;
+    return [
+      ...(app.together?.inRoom ? talkItems() : []),
+      { label: player.paused ? 'Resume' : 'Pause', icon: player.paused ? 'play' : 'pause', disabled: !player.paused && !player.cur?.ok, action: () => t.togglePause() },
+      t.mode === 'catchup' && { label: 'Back to live TV', icon: 'tv', action: () => t.goLive() },
+      t.previous && { label: 'Previous channel', sub: t.previous.name, icon: 'prev', action: () => t.lastChannel() },
+      { label: 'Picture size', sub: t.aspectLabel, icon: 'aspect', action: () => t.cycleAspect() },
+      { label: 'Sleep timer', sub: t.sleepAt ? `Stops in ${fmtMinutes(t.sleepAt - Date.now())}` : 'Off', icon: 'moon', action: () => sleepMenu() },
+      app.native.info.pip && { label: 'Picture-in-picture', sub: 'Keep watching in a corner of the TV', icon: 'pip', action: () => t.togglePip() },
+      { label: 'TV Guide', icon: 'guide', action: () => { t.exitWatch(); app.showView('guide'); } },
+    ].filter(Boolean);
+  }
+
+  function sleepMenu() {
+    const t = tv();
+    openMenu(app, {
+      title: 'Sleep timer',
+      subtitle: 'Stops playing after',
+      side: true,
+      items: [
+        ...t.sleepSteps.map((m) => ({ label: fmtMinutes(m * 60e3), icon: 'moon', action: () => t.setSleep(m) })),
+        { label: 'Off', icon: 'close', action: () => t.setSleep() },
+      ],
+    });
+  }
+
   function qualityLabel() {
     const lv = app.player.level;
     if (lv === 'auto' || lv == null) return 'Automatic';
@@ -110,6 +141,17 @@ export function createActions(app) {
     });
   }
 
+  /** In a Watch together room: reactions, chat and microphone. */
+  function talkItems() {
+    const w = app.together;
+    return [
+      { label: 'React', sub: 'Everyone sees it over the picture', icon: 'smile', action: () => w.reactMenu() },
+      ...(isTV ? [{ label: 'Write a message', sub: 'In the room\'s chat', icon: 'send', action: () => { w.togglePanel(true); w.focusInput(); } }] : []),
+      { label: w.panelShown ? 'Hide people and chat' : 'Show people and chat', icon: 'chat', action: () => w.togglePanel(!w.panelShown) },
+      { label: w.micOn ? 'Mute my microphone' : 'Talk (microphone on)', icon: w.micOn ? 'micOff' : 'mic', action: () => w.toggleMic() },
+    ];
+  }
+
   /** Hold OK on a friend's picture (Watch together). */
   function roomMenu(item) {
     const w = app.together;
@@ -121,9 +163,7 @@ export function createActions(app) {
       side: true,
       items: [
         { label: 'Change channel', sub: `Plays on ${item.room.by}'s app for everyone`, icon: 'list', action: () => w.picker() },
-        { label: 'React', sub: 'Everyone sees it over the picture', icon: 'smile', action: () => w.reactMenu() },
-        { label: w.panelShown ? 'Hide people and chat' : 'Show people and chat', icon: 'chat', action: () => w.togglePanel(!w.panelShown) },
-        { label: w.micOn ? 'Mute my microphone' : 'Talk (microphone on)', icon: w.micOn ? 'micOff' : 'mic', action: () => w.toggleMic() },
+        ...talkItems(),
         { label: 'Watch together page', sub: 'Room code, people and settings', icon: 'users', action: () => { t.exitWatch(); app.showView('together'); } },
         { label: 'Stop watching', sub: 'You stay in the room', icon: 'close', action: () => t.stop() },
         { label: 'Leave the room', icon: 'leave', action: () => w.leave() },
@@ -172,13 +212,19 @@ export function createActions(app) {
     }
     if (t.current?.id === item.id && app.player.levels().length > 1) items.push({ label: 'Quality', sub: qualityLabel(), icon: 'quality', action: () => qualityMenu() });
     const game = app.stats.gameFor(item);
+    if (isTV && app.stats.open && playing) {
+      items.push({ label: 'Next page of game stats', sub: 'After the last page they close', icon: 'stats', action: () => app.stats.toggle() });
+    } else if (isTV && game && playing) {
+      items.push({ label: 'Show game stats', sub: `${game.leagueName}: ${game.name}`, icon: 'stats', action: () => { if (!t.watching) t.enterWatch(); app.stats.toggle(); } });
+    }
     items.push({
-      label: 'Game stats',
+      label: isTV ? 'Pick a game for the stats' : 'Game stats',
       sub: game ? `${game.leagueName}: ${game.name}` : 'Pick the game this channel is showing',
       icon: 'stats',
       action: () => app.stats.menu(item),
     });
-    items.push({ label: 'Copy stream link', icon: 'copy', action: () => app.copyLink(item) });
+    if (!isTV) items.push({ label: 'Copy stream link', icon: 'copy', action: () => app.copyLink(item) });
+    items.push(...watchItems(item));
     if (app.state.vlc) items.push({ label: 'Open in VLC', icon: 'external', action: () => app.openExternal({ id: item.id, title: item.name }) });
     openMenu(app, {
       title: item.name,
@@ -290,7 +336,7 @@ export function createActions(app) {
       items.push({ header: true, label: section });
       for (const [k, d] of keys) items.push({ label: d, right: k, static: true });
     }
-    openMenu(app, { title: 'Keyboard & remote shortcuts', wide: true, items });
+    openMenu(app, { title: isTV ? 'Remote and keyboard' : 'Keyboard & remote shortcuts', wide: true, items });
   }
 
   // ---------------------------------------------------------------- privacy
@@ -362,7 +408,7 @@ export function createActions(app) {
       counter);
     const box = h('div', { class: 'menu wide' },
       h('div', { class: 'menu-title', text: 'Manage groups' }),
-      h('div', { class: 'menu-sub', text: 'OK shows or hides a group · hold OK (or drag ⇅) to move it · Esc saves' }),
+      h('div', { class: 'menu-sub', text: isTV ? 'OK shows or hides a group · hold OK to move it · Back saves' : 'OK shows or hides a group · hold OK (or drag ⇅) to move it · Esc saves' }),
       top, list);
     const el = h('div', { class: 'layer menu-wrap' }, box);
 

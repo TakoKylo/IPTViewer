@@ -4,6 +4,7 @@
 //    quietly when the app closes (or right away, on "Restart to update"), then the app starts again;
 //  - portable copy: the new Portable exe is downloaded next to this one; "Restart to update" starts it,
 //    and it deletes the old exe once that has closed;
+//  - the TV app: the new apk is downloaded, and "Restart to update" hands it to the TV's installer;
 //  - run from the source code (npm start): it only says that a new version exists.
 // Each download is checked against the size and SHA-256 that GitHub lists for the file.
 import fs from 'node:fs';
@@ -60,8 +61,8 @@ export function status() {
 }
 
 /**
- * Called once by the desktop app. mode: 'installed' | 'portable' | 'source'; exe: the Portable exe
- * (portable copies only).
+ * Called once by the desktop app (and the TV app). mode: 'installed' | 'portable' | 'source' | 'tv';
+ * exe: the Portable exe (portable copies only).
  */
 export function init({ version, mode, exe = null }) {
   env = { version: version || env.version, mode, exe };
@@ -89,7 +90,9 @@ const ua = () => `IPTViewer/${env.version}`;
 
 /** The download that suits this copy of the app. */
 function pickAsset(assets) {
-  const re = env.mode === 'portable' ? /^IPTViewer-Portable-[\w.-]+\.exe$/i : /^IPTViewer-Setup-[\w.-]+\.exe$/i;
+  const re = env.mode === 'portable' ? /^IPTViewer-Portable-[\w.-]+\.exe$/i
+    : env.mode === 'tv' ? /^IPTViewer-TV-[\w.-]+\.apk$/i
+    : /^IPTViewer-Setup-[\w.-]+\.exe$/i;
   const a = (assets || []).find((x) => re.test(x?.name || ''));
   if (!a?.browser_download_url) return null;
   const digest = /^sha256:([a-f0-9]{64})$/i.exec(a.digest || '')?.[1]?.toLowerCase() || null;
@@ -210,8 +213,9 @@ export function download() {
       await fsp.mkdir(dir, { recursive: true });
       // Old installers from earlier updates (only in the app's own update folder, never a portable copy's).
       if (env.mode !== 'portable') {
+        const old = env.mode === 'tv' ? /^IPTViewer-TV-.*\.apk(\.part)?$/i : /^IPTViewer-Setup-.*\.exe(\.part)?$/i;
         for (const f of await fsp.readdir(dir).catch(() => [])) {
-          if (/^IPTViewer-Setup-.*\.exe(\.part)?$/i.test(f) && f !== asset.name) await fsp.rm(path.join(dir, f), { force: true }).catch(() => {});
+          if (old.test(f) && f !== asset.name) await fsp.rm(path.join(dir, f), { force: true }).catch(() => {});
         }
       }
       let res;
@@ -291,6 +295,7 @@ export function plan({ restart }) {
   if (state.status !== 'ready' || !file) return null;
   if (env.mode === 'installed') return { file, args: ['--updated', '/S', ...(restart ? ['--force-run'] : [])], env: {} };
   if (env.mode === 'portable' && restart) return { file, args: [], env: { IPTVIEWER_UPDATED_FROM: env.exe || '' } };
+  if (env.mode === 'tv' && restart) return { file, args: [], env: {} };
   return null;
 }
 

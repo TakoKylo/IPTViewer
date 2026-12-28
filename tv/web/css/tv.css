@@ -1,0 +1,56 @@
+/* The TV app, on top of the PC app's app.css. The page is always 1280 wide here (index.html), and seen from
+   across the room. */
+
+/* The page is see-through: the window behind it has the theme's colour (boot.js), and between the two are the
+   picture and the web pages. */
+html, body { background: transparent; }
+body.native-video #stage { background: transparent; }
+body.native-video #stage video { visibility: hidden; }
+.preview-slot { background: transparent; }
+
+/* The picture jumps to its new place, so the frame around it does too. */
+#stage { transition: none; }
+/* Rounded corners: the picture itself is square, so they are painted over it. */
+body:not(.mode-watch) #stage { border-radius: 0; }
+body:not(.mode-watch) #stage::after {
+  content: ''; position: absolute; inset: 0; border-radius: var(--radius); pointer-events: none;
+  box-shadow: 0 0 0 var(--radius) var(--page-bg);
+}
+:root { --page-bg: #000; }
+[data-theme="light"] { --page-bg: #fff; }
+
+html { font-size: 15.5px; }
+
+/* No mouse: no buttons that need one. */
+.watch-bar, .mini-bar { display: none !important; }
+* { cursor: none !important; }
+::-webkit-scrollbar { display: none; }
+
+.live { grid-template-columns: 15.5rem minmax(20rem, 26rem) 1fr; padding: 3.6rem 1.6rem 1.6rem 1.2rem; }
+
+/* TV Guide: above the first channel the remote is on the group's name, and ← → change the group. */
+.guide-group.focus > span { background: var(--sel); color: var(--sel-text); border-radius: 0.15rem; box-shadow: 0 0 0 0.4rem var(--sel); }
+/* The small picture next to the programme's description (its column has no width of its own in older WebViews). */
+.guide-top { grid-template-columns: 1fr calc(33vh * 16 / 9); }
+
+/* ------------------------------------------------------------ websites: they are behind the page (Pages.kt) */
+#web, .web-body, #yt { background: transparent; }
+web-page { outline: none; }
+.web-body web-page { position: absolute; inset: 0; }
+.web-body web-page.behind { visibility: hidden; }
+#yt web-page { flex: 1; }
+/* YouTube gets the whole screen; the side menu comes over it (hold Back). */
+#yt { left: 0; }
+body[data-view="youtube"]:not(.rail-open) #rail { visibility: hidden; }
+body[data-view="youtube"] #clock { display: none; }
+
+/* These name keys of a keyboard. */
+.chat-key { display: none; }
+
+/* The channel's banner has less room beside the chat, the game stats or the people in a room. */
+body:is(.with-chat, .with-stats, .with-room) #osd > * { zoom: 0.85; }
+body:is(.with-chat, .with-stats, .with-room) .osd-now .bar { display: none; }
+
+/* Settings, About: the buttons don't fit beside the text when an update is ready, so they go below it together. */
+.upd-text { flex-basis: calc(100% - 2rem); }
+.licences { max-height: 66vh; overflow: hidden; padding: 0.4rem 0.6rem; font: 0.72rem/1.55 monospace; color: var(--text-2); white-space: pre-wrap; }

@@ -1,6 +1,6 @@
 // App shell: menu rail, views, layers (overlays), key handling and the video stage.
 import { api } from './api.js';
-import { h, $, icon, isTextInput, fmtTime, logoBox, setLogo } from './util.js';
+import { h, $, icon, isTextInput, fmtTime, logoBox, setLogo, isTV } from './util.js';
 import { Player } from './player.js';
 import { prefs, loadPrefs, flush } from './prefs.js';
 import * as epg from './epgcache.js';
@@ -620,7 +620,7 @@ function renderStatus({ state, message }) {
     const box = logoBox('logo-box radio-logo');
     if (it) setLogo(box, it.logo, it.name);
     el.className = 'radio';
-    el.replaceChildren(box, h('div', { class: 'msg', text: app.player.compatAvailable || app.player.info.compat ? 'Audio only' : 'Audio only: no picture. If this is a TV channel, it may need ffmpeg (see Settings).' }));
+    el.replaceChildren(box, h('div', { class: 'msg', text: isTV || app.player.compatAvailable || app.player.info.compat ? 'Audio only' : 'Audio only: no picture. If this is a TV channel, it may need ffmpeg (see Settings).' }));
   } else if (state === 'error') {
     el.className = 'error';
     const item = app.player.cur?.item || app.tv.current;
@@ -631,7 +631,7 @@ function renderStatus({ state, message }) {
       h('div', { class: 'actions' },
         h('button', { class: 'btn small primary', html: `${icon('refresh')} Retry`, onclick: stop(() => (app.player.cur ? app.player.retry() : app.tv.current && app.tv.play(app.tv.current))) }),
         target && app.state?.vlc ? h('button', { class: 'btn small', html: `${icon('external')} Open in VLC`, onclick: stop(() => app.openExternal(target)) }) : null,
-        target ? h('button', { class: 'btn small', html: `${icon('copy')} Copy link`, onclick: stop(() => app.copyLink(target)) }) : null),
+        target && !isTV ? h('button', { class: 'btn small', html: `${icon('copy')} Copy link`, onclick: stop(() => app.copyLink(target)) }) : null),
     );
   } else if (state === 'idle' && app.viewId === 'live') {
     el.replaceChildren(h('div', { class: 'idle-hint', text: 'Select a channel to start watching' }));
@@ -854,7 +854,7 @@ function setupTitlebar() {
   app.native.on('window:state', apply);
   app.native.call('window:state').then(apply).catch(() => {});
 }
-if (app.native) setupTitlebar();
+if (app.native && !isTV) setupTitlebar();
 
 // ------------------------------------------------------------------ clock & boot
 

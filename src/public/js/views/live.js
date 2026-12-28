@@ -1,12 +1,12 @@
 // Live TV: groups | channels | preview + programme info.
-import { h, icon, logoBox, setLogo, fmtTime, fmtDay, fmtMinutes, debounce, matcher } from '../util.js';
+import { h, icon, logoBox, setLogo, fmtTime, fmtDay, fmtMinutes, debounce, matcher, isTV } from '../util.js';
 import { VGrid } from '../vgrid.js';
 import { prefs } from '../prefs.js';
 import { api } from '../api.js';
 import * as epg from '../epgcache.js';
 import { twLine, twStats, viewers, langName } from '../twitch.js';
 
-const FAV_EMPTY = 'No favorites yet. Hold OK (Enter) on a channel, or right-click it, and choose "Add to Favorites".';
+const FAV_EMPTY = `No favorites yet. Hold OK${isTV ? '' : ' (Enter)'} on a channel${isTV ? '' : ', or right-click it,'} and choose "Add to Favorites".`;
 
 export function liveView(app) {
   const tv = app.tv;
@@ -211,7 +211,7 @@ export function liveView(app) {
     infoEl.replaceChildren(...[head,
       h('div', { class: 'prog-title', text: t.title || it.name }),
       h('div', { class: 'prog-time' }, t.game ? h('span', { class: 'badge soft', text: t.game }) : null, h('span', { class: 'dim', text: twStats(it) })),
-      h('div', { class: 'dim', text: 'OK to watch · in full screen, T shows the chat · hold OK for options' })].filter(Boolean));
+      h('div', { class: 'dim', text: isTV ? 'OK to watch · hold OK for chat, quality and more' : 'OK to watch · in full screen, T shows the chat · hold OK for options' })].filter(Boolean));
   }
 
   // Ask for a single channel's guide only once the cursor settles (avoids a request per keypress).
@@ -587,7 +587,7 @@ export function liveView(app) {
       if (!app.data.live) return k !== 'ArrowLeft' && k !== 'Escape';
       if (moving) {
         if (k === 'ArrowUp' || k === 'ArrowDown') moveFav(k === 'ArrowUp' ? -1 : 1);
-        else if (['Enter', 'EnterLong', 'Escape', 'Backspace', 'ArrowLeft', 'ArrowRight'].includes(k)) {
+        else if (['Enter', 'EnterLong', 'Escape', 'Backspace', 'GoBack', 'ArrowLeft', 'ArrowRight'].includes(k)) {
           moving = null;
           cGrid.refresh();
           app.toast('Favorites order saved');
@@ -653,6 +653,7 @@ export function liveView(app) {
               return true;
             }
             return false;
+          case 'GoBack': return clearGroupSearch(); // a remote's Back: then the side menu
           default: return false;
         }
       }
@@ -664,7 +665,8 @@ export function liveView(app) {
       };
       switch (k) {
         case 'ArrowUp':
-          if (!step(-1) && query) {
+          // Above the first channel is the search box (with a keyboard you just type).
+          if (!step(-1) && (query || isTV)) {
             searchInput.focus();
             setZone('search');
           }
@@ -676,6 +678,7 @@ export function liveView(app) {
         case 'End': cGrid.setCursor(list.length - 1); return true;
         case 'Enter': activate(cGrid.cursor); return true;
         case 'EnterLong': menu(cGrid.cursor); return true;
+        case 'ColorF2Yellow': if (list[cGrid.cursor]?.id) tv.toggleFav(list[cGrid.cursor]); return true; // a coloured button
         case 'ArrowLeft': setZone('groups'); return true;
         case 'ArrowRight': if (tv.current) tv.enterWatch(); return true;
         case 'Escape': case 'Backspace':
@@ -689,6 +692,11 @@ export function liveView(app) {
             return true;
           }
           setZone('groups');
+          return true;
+        case 'GoBack':
+          if (!query) return false;
+          searchInput.value = '';
+          runSearch();
           return true;
         default: return false;
       }

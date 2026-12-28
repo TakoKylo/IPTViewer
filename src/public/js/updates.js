@@ -2,6 +2,7 @@
 // This keeps the latest state, tells the rest of the app ('update' event), says once when an
 // update is ready, and starts it ("Restart to update").
 import { api } from './api.js';
+import { isTV } from './util.js';
 
 export function createUpdates(app) {
   let st = null;
@@ -23,7 +24,8 @@ export function createUpdates(app) {
     // Said once for each new version, when it is ready to go.
     if (st.status === 'ready' && st.latest && told !== st.latest.version) {
       told = st.latest.version;
-      app.toast(st.mode === 'installed' && st.auto
+      app.toast(isTV ? `IPTViewer ${st.latest.version} is ready. Install it in Settings → About & updates.`
+        : st.mode === 'installed' && st.auto
         ? `IPTViewer ${st.latest.version} is ready. It installs when you close the app, or press "Restart to update" at the top.`
         : `IPTViewer ${st.latest.version} is ready. Press "Restart to update" at the top to switch to it.`, { ms: 6500 });
     }
@@ -72,8 +74,8 @@ export function createUpdates(app) {
     async install() {
       if (!app.native || st?.status !== 'ready') return false;
       const ok = await app.native.call('update:install').catch(() => false);
-      if (ok) app.toast('Restarting to update…', { ms: 10000 });
-      else app.toast('The update could not be started. Try again from Settings → About.', { error: true });
+      if (!ok) app.toast('The update could not be started. Try again from Settings → About.', { error: true });
+      else if (!isTV) app.toast('Restarting to update…', { ms: 10000 }); // a TV asks first
       return ok;
     },
     start() {

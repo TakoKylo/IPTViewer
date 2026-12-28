@@ -2,7 +2,7 @@
 // In a room: the shared picture, who is sharing what, the controls (watch, change channel,
 // share, talk, react), the room code, who is here and the chat.
 // Arrow keys move between the controls by where they are on screen.
-import { h, icon, isTextInput } from '../util.js';
+import { h, icon, isTextInput, isTV } from '../util.js';
 import { prefs } from '../prefs.js';
 import { REACTIONS, fmtCode, codeProblem } from '../together.js';
 
@@ -218,7 +218,7 @@ export function togetherView(app) {
     linesEl.addEventListener('scroll', () => {
       pinned = linesEl.scrollTop + linesEl.clientHeight >= linesEl.scrollHeight - 30;
     });
-    const chatInput = h('input', { type: 'text', class: 'wt-say-input', placeholder: 'Say something (press /)', maxlength: '500', spellcheck: 'false' });
+    const chatInput = h('input', { type: 'text', class: 'wt-say-input', placeholder: isTV ? 'Say something' : 'Say something (press /)', maxlength: '500', spellcheck: 'false' });
     const send = () => {
       w.say(chatInput.value);
       chatInput.value = '';
@@ -247,7 +247,7 @@ export function togetherView(app) {
             h('div', { class: 'panel-head' }, h('span', { text: 'Room code' })),
             codeEl,
             netEl,
-            h('div', { class: 'wt-code-actions' }, copyBtn, leaveBtn),
+            h('div', { class: 'wt-code-actions' }, isTV ? null : copyBtn, leaveBtn),
             hintEl),
           h('div', { class: 'panel wt-people-card' }, h('div', { class: 'panel-head' }, peopleHead), peopleEl),
           h('div', { class: 'panel wt-chat' },

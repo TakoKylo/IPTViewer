@@ -1,0 +1,21 @@
+IPTViewer for Google TV contains software made by others. Thank you!
+
+
+FFmpeg 9.1 (https://ffmpeg.org)
+  Decodes Dolby, DTS and MP2 sound when the TV can't (libsound.so in this app).
+  FFmpeg is free software under the GNU Lesser General Public License, version 2.1 or later: licence A below.
+  Its source code: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  How this app builds it, and the code around it: the folder tv/sound at https://github.com/TakoKylo/IPTViewer
+  You may change the library, and build this app with your own version of it.
+
+Under the Apache License 2.0, licence B below:
+  AndroidX and Media3 (https://developer.android.com/jetpack) - Copyright The Android Open Source Project
+  OkHttp and Okio (https://square.github.io/okhttp) - Copyright Square, Inc.
+  Kotlin and its coroutines (https://kotlinlang.org) - Copyright JetBrains s.r.o. and contributors
+  Guava (https://github.com/google/guava) - Copyright The Guava Authors
+  JSpecify (https://jspecify.dev) - Copyright The JSpecify Authors
+  mpegts.js (https://github.com/xqq/mpegts.js) - Copyright Bilibili and the mpegts.js authors
+  hls.js (https://github.com/video-dev/hls.js) - see C below
+
+Under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0):
+  The Public Suffix List (https://publicsuffix.org), a part of OkHttp
