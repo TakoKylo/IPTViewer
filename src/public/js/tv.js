@@ -498,7 +498,7 @@ export function createTV(app) {
       if (!tv.current || tv.watching) return;
       tv.watching = true;
       body.classList.add('mode-watch');
-      app.pushLayer(watchLayer);
+      app.pushLayer(watchLayer, { under: true }); // a pop-up that is open stays over the picture
       app.together?.sync();
       app.chat.sync();
       app.stats.sync();

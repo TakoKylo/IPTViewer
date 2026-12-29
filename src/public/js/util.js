@@ -142,6 +142,26 @@ export function setLogo(box, url, name) {
 
 let clock;
 let clockAt = 0;
+/**
+ * The message in a section that waits for its channels. It has the section's buttons until they are there: ← and Back
+ * open the side menu, and OK tries again if the channels could not be loaded.
+ */
+export function waitMsg(text) {
+  let again = null;
+  const el = h('div', { class: 'center-msg' }, h('div', { class: 'spinner' }), h('div', { text }));
+  return {
+    el,
+    failed(title, reason, retry) {
+      again = h('button', { type: 'button', class: 'btn focus', text: 'Try again', onclick: retry });
+      el.replaceChildren(h('h2', { text: title }), h('div', { text: reason }), again);
+    },
+    onKey(e) {
+      if (e.key.startsWith('Enter')) again?.click();
+      return /^(Enter|Arrow(Up|Down|Right))/.test(e.key); // the rest: ← and Back
+    },
+  };
+}
+
 export function fmtTime(t) {
   const d = new Date(t);
   if (Number.isNaN(d.getTime())) return '';

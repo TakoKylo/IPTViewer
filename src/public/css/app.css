@@ -665,8 +665,9 @@ kbd { font-family: inherit; font-size: 0.8rem; font-weight: 700; padding: 0.15re
 .theme-opt { min-width: 15rem; }
 
 /* ------------------------------------------------------------ empty / loading */
-.center-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; text-align: center; color: var(--muted); padding: 2rem; }
+.center-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; text-align: center; overflow-wrap: anywhere; color: var(--muted); padding: 2rem; }
 .center-msg h2 { margin: 0; color: var(--text); }
+.vg .center-msg { z-index: 4; background: var(--bg-2); } /* over the guide's red line too */
 
 /* ------------------------------------------------------------ livestreams (Twitch) */
 .ch-row.offline .ch-name, .ch-row.offline .logo-box { opacity: 0.45; }
@@ -750,7 +751,7 @@ body:not(.rail-open) .web-tile.focus .web-fav i { color: var(--sel-text); }
 .web-error { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 0.8rem; text-align: center; background: var(--bg); padding: 2rem; }
 .web-error .err-icon svg { width: 2.6rem; height: 2.6rem; color: var(--warn); }
 .web-error h2 { margin: 0; }
-body.rail-open .web-error .btn.focus { background: var(--hover-2); color: var(--text); border-color: transparent; box-shadow: none; transform: none; }
+body.rail-open :is(.web-error, .center-msg) .btn.focus { background: var(--hover-2); color: var(--text); border-color: transparent; box-shadow: none; transform: none; }
 .web-sink { position: absolute; width: 1px; height: 1px; opacity: 0; outline: none; }
 #web.typing .web-body { box-shadow: inset 0 0 0 3px var(--sel); }
 /* A video on a web page went full screen. */
@@ -949,7 +950,7 @@ body.mini-player .wt-react span, body:not(.mode-watch) .wt-react span { font-siz
 .wt-about ul { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.35rem; }
 
 .wt-room { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: 1.2rem; padding: 4rem 1.4rem 1.4rem 1.2rem; }
-.wt-main { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; min-height: 0; overflow-y: auto; }
+.wt-main { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; min-height: 0; overflow-y: auto; margin: 0 -0.4rem; padding: 0 0.4rem; } /* room for the highlight around the first button */
 .wt-slot { position: relative; display: grid; place-items: center; max-height: 62vh; border: 1px solid var(--line); cursor: pointer; }
 .wt-empty { max-width: 30rem; padding: 1.5rem; text-align: center; color: #a3a3a3; line-height: 1.5; }
 .wt-now { display: flex; align-items: center; gap: 0.8rem; min-height: 1.8rem; font-size: 1.1rem; font-weight: 600; }

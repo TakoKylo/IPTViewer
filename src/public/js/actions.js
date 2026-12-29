@@ -319,7 +319,16 @@ export function createActions(app) {
         title: r.title,
         subtitle: `${r.start > now ? 'Starting soon' : 'Starting now'} on ${r.name} · ${fmtTime(r.start)}`,
         items: [
-          { label: 'Watch now', icon: 'play', disabled: !item, action: () => { tv().play(item); tv().enterWatch(); } },
+          {
+            label: 'Watch now',
+            icon: 'play',
+            disabled: !item,
+            action: () => {
+              if (['web', 'youtube'].includes(app.viewId)) app.showView('live'); // channels don't play there
+              tv().play(item);
+              tv().enterWatch();
+            },
+          },
           { label: 'Dismiss', icon: 'back' },
         ],
         timeout: 90000,

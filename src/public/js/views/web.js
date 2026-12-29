@@ -509,7 +509,7 @@ function createShell(app) {
         editable = false;
       }
       clicking = false;
-      if (!visible || zone !== 'page') return;
+      if (!visible || zone !== 'page' || app.railOpen || app.layers.length) return; // something else has the keys by now
       if (editable) {
         typingFromPointer = true;
         zone = 'native';
@@ -676,6 +676,10 @@ function createShell(app) {
     }
 
     // zone 'page': the on-screen pointer
+    if (['Escape', 'Backspace', 'GoBack'].includes(k) && document.body.classList.contains('web-fs')) {
+      leaveFullscreen();
+      return true;
+    }
     switch (k) {
       case 'ArrowLeft':
         if (px <= 2 && !e.repeat) return false; // at the left edge, once more: the side menu
@@ -697,9 +701,20 @@ function createShell(app) {
     }
   }
 
+  /** A video on the page fills the screen: back to the page. */
+  function leaveFullscreen() {
+    if (!document.body.classList.contains('web-fs')) return;
+    if (isTV) native.send('page:unfull');
+    else wv?.executeJavaScript('document.exitFullscreen()').catch(() => {});
+  }
+
   /** Keys pressed while the page itself had the keyboard (sent by the desktop side). */
   function onNative(d) {
-    if (d.key === 'Escape') {
+    if (d.key === 'back') { // a remote's
+      if (document.body.classList.contains('web-fs')) leaveFullscreen();
+      else if (typingFromPointer || clicking) onNative({ key: 'Escape' });
+      else goBack();
+    } else if (d.key === 'Escape') {
       hint.classList.add('hidden');
       setZone(typingFromPointer ? 'page' : 'bar');
       typingFromPointer = false;
@@ -741,12 +756,7 @@ function createShell(app) {
       if (zone === 'native') setZone(startShown ? 'start' : 'page');
       else paint();
     },
-    /** A video on the page fills the screen: back to the page. */
-    leaveFullscreen() {
-      if (!document.body.classList.contains('web-fs')) return;
-      if (isTV) native.send('page:unfull');
-      else wv?.executeJavaScript('document.exitFullscreen()').catch(() => {});
-    },
+    leaveFullscreen,
   };
 }
 

@@ -1,5 +1,5 @@
 // Live TV: groups | channels | preview + programme info.
-import { h, icon, logoBox, setLogo, fmtTime, fmtDay, fmtMinutes, debounce, matcher, isTV } from '../util.js';
+import { h, icon, logoBox, setLogo, fmtTime, fmtDay, fmtMinutes, debounce, matcher, isTV, waitMsg } from '../util.js';
 import { VGrid } from '../vgrid.js';
 import { prefs } from '../prefs.js';
 import { api } from '../api.js';
@@ -26,6 +26,7 @@ export function liveView(app) {
   let query = '';
   let searchSeq = 0;
   let moving = null; // favorite being moved
+  let waiting = null; // the message in the list until the channels are there
   let defaultGroup = false; // the group was picked by the app (not by you): it may switch to Livestreams once they load
   let tick = null;
   const offs = [];
@@ -324,20 +325,17 @@ export function liveView(app) {
   }
 
   async function load(opts) {
-    const loading = h('div', { class: 'center-msg' }, h('div', { class: 'spinner' }), h('div', { text: 'Loading channels…' }));
-    root.append(loading);
+    waiting = waitMsg('Loading channels…');
+    cGrid.el.append(waiting.el);
     try {
       await app.catalog('live');
     } catch (err) {
-      loading.replaceChildren(
-        h('h2', { text: 'Could not load channels' }),
-        h('div', { text: err.message }),
-        h('button', { class: 'btn primary', text: 'Try again', onclick: () => app.showView('live', { force: true }) }),
-      );
+      waiting.failed('Could not load channels', err.message, () => app.showView('live', { force: true }));
       return;
     }
     if (!root.isConnected) return;
-    loading.remove();
+    waiting.el.remove();
+    waiting = null;
     groups = visibleGroups();
     const last = prefs.last(src());
     let gi = groups.findIndex((g) => g.id === (app.liveGroup || last.group));
@@ -350,7 +348,7 @@ export function liveView(app) {
     setZone('channels');
     leaveEmpty();
     const resumed = tv.resume();
-    if (opts?.boot && resumed && prefs.ui('startup', 'browse') === 'fullscreen') tv.enterWatch();
+    if (opts?.boot && resumed && prefs.ui('startup', 'browse') === 'fullscreen' && !app.railOpen) tv.enterWatch();
   }
 
   function addPlaylist() {
@@ -606,7 +604,7 @@ export function liveView(app) {
         }
         return false;
       }
-      if (!app.data.live) return k !== 'ArrowLeft' && k !== 'Escape';
+      if (waiting) return waiting.onKey(e);
       if (moving) {
         if (k === 'ArrowUp' || k === 'ArrowDown') moveFav(k === 'ArrowUp' ? -1 : 1);
         else if (['Enter', 'EnterLong', 'Escape', 'Backspace', 'GoBack', 'ArrowLeft', 'ArrowRight'].includes(k)) {

@@ -10,15 +10,22 @@ import android.view.inputmethod.InputMethodManager
 
 /**
  * The on-screen keyboard. It doesn't open each time the remote passes a text box, only when OK is pressed on
- * one. [changed] hears whether it shows, and how much of the window's height it covers (0 to 1).
+ * one. [onPage]: a website has the remote. [changed] hears whether it shows, and how much of the window's height it
+ * covers (0 to 1).
  */
-class Keyboard(root: View, private val changed: (shown: Boolean, height: Float) -> Unit) {
+class Keyboard(private val root: View, private val onPage: () -> Boolean, private val changed: (shown: Boolean, height: Float) -> Unit) {
     private val manager = root.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     private var shown = false
     private var height = 0f
 
     /** The interface, or a web page in front of it, has the focus in a text box. */
     var inTextBox = false
+        set(now) {
+            field = now
+            // A website opens it by itself, a moment after OK on a text box. If the remote has gone somewhere else by then
+            // (the side menu, say), it has to go again.
+            if (!now) root.postDelayed({ if (!inTextBox && !onPage()) close(root) }, 200)
+        }
 
     /** Keyboards: somebody typed a letter on them. (Some remotes say that they have every key there is.) */
     private val keyboards = HashSet<Int>()

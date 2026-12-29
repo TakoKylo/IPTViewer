@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         bridge = Bridge(ui, app.api.origin)
         player = VideoPlayer(this, app.api.streams, app.api.upstream.media) { bridge.emit("video", it) }
         pages = Pages(this, root, ui, app.blocker, app.api::isOwn, ::letIn) { bridge.emit("page", it) }
-        keyboard = Keyboard(root) { shown, height ->
+        keyboard = Keyboard(root, { pages.focused != null }) { shown, height ->
             pages.keyboard(if (shown) height else 0f)
             bridge.emit("keyboard", JSONObject().put("shown", shown).put("height", height))
         }

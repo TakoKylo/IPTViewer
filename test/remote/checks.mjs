@@ -2,6 +2,7 @@
 // buttons, and looks at what is on the screen and highlighted. [group, name, check, only on: 'pc' | 'tv']
 import http from 'node:http';
 import { sleep } from './kit.mjs';
+import { withFriend } from './room.mjs';
 
 const menu = (s) => s.menu && s.lit.length === 1 && s.lit[0].startsWith('menu: ');
 const closed = (s) => !s.menu && !s.covered && !s.layers && s.lit.length > 0;
@@ -147,6 +148,98 @@ check('first start', 'adding a playlist, and leaving that with ← and Back', as
   }
 });
 
+// ------------------------------------------------------------------ the channels are not there (yet)
+
+/** Opens a section whose channels stay on the way ('wait'), or can't be loaded ('fail'). What it returns lets them through. */
+async function withoutChannels(t, view, how, { setup = '1', ...opts } = {}) {
+  await t.go('settings');
+  await t.eval(`((real) => {
+    let go;
+    const held = new Promise((done) => { go = done; });
+    window.asked = 0;
+    window.fetch = async (url, ...more) => {
+      if (String(url).startsWith('/api/channels/')) {
+        window.asked++;
+        if ('${how}' === 'fail') throw new TypeError('Failed to fetch');
+        await held;
+      }
+      return real(url, ...more);
+    };
+    window.letThrough = () => { window.fetch = real; go(); };
+  })(window.fetch), ${setup}`);
+  await t.eval(`(app.invalidate(), app.showView('${view}', ${JSON.stringify({ force: true, ...opts })}), 1)`);
+  return () => t.eval('(window.letThrough(), 1)');
+}
+const arrived = (t) => t.waitFor("!document.querySelector('.center-msg')");
+
+for (const [name, view] of [['Live TV', 'live'], ['the guide', 'guide']]) {
+  check('no channels', `while they load, ←, Back and ☰ open the side menu: ${name}`, async (t) => {
+    const letThrough = await withoutChannels(t, view, 'wait');
+    try {
+      for (const b of ['left', 'back', 'menu']) {
+        await t.press(b);
+        await t.sees(`${b} opens the side menu`, menu);
+        await t.press(b === 'menu' ? 'menu' : 'right');
+        await t.sees('it closes', (s) => !s.menu && !s.covered);
+      }
+      await t.press('ok', 'up', 'down', 'right', 'left');
+      await t.sees('the other buttons change nothing', menu);
+      await letThrough();
+      await arrived(t);
+      await t.sees('the side menu stays open when they arrive', menu, 0);
+      await t.press('right');
+      await t.sees('a channel is highlighted', (s) => closed(s) && lit('channel: ')(s));
+    } finally {
+      await letThrough();
+    }
+  });
+  check('no channels', `they can't be loaded: OK tries again, ← and Back open the side menu: ${name}`, async (t) => {
+    const again = (s) => closed(s) && lit('try again')(s);
+    const letThrough = await withoutChannels(t, view, 'fail');
+    try {
+      for (const b of ['left', 'back']) {
+        await t.sees('"Try again" is highlighted', again);
+        await t.press(b);
+        await t.sees(`${b} opens the side menu`, menu);
+        await t.press('right');
+      }
+      await t.sees('"Try again" is highlighted', again);
+      await t.press('ok');
+      await t.waitFor('window.asked === 2');
+      await t.sees('"Try again" is highlighted once more', again);
+      await letThrough();
+      await t.press('ok');
+      await arrived(t);
+      await t.sees('a channel is highlighted', (s) => closed(s) && lit('channel: ')(s));
+    } finally {
+      await letThrough();
+    }
+  });
+}
+check('no channels', 'the app starts in full screen, but not over a side menu that was opened meanwhile', async (t) => {
+  const setup = "import('/js/prefs.js').then(({ prefs }) => (prefs.setUi('startup', 'fullscreen'), prefs.setLast(app.source.id, { channel: '101', group: '__all' }), 1))";
+  try {
+    for (const opened of [false, true]) {
+      const letThrough = await withoutChannels(t, 'live', 'wait', { boot: true, setup });
+      if (opened) {
+        await t.press('left');
+        await t.sees('← opens the side menu', menu);
+      }
+      await letThrough();
+      await t.sees('the last channel plays', (s) => !!s.channel, 8000);
+      if (!opened) {
+        await t.sees('in full screen', (s) => s.watching);
+        continue;
+      }
+      await t.sees('the side menu is still open', menu, 0);
+      await t.press('down', 'ok');
+      await t.sees('and opens another section', (s) => s.view === 'guide' && closed(s), 3000);
+    }
+  } finally {
+    await t.eval("(window.letThrough?.(), import('/js/prefs.js').then(({ prefs }) => (prefs.setUi('startup', 'browse'), 1)))");
+  }
+});
+
 // ------------------------------------------------------------------ in the side menu
 
 check('in the menu', 'Back closes a side menu that ← opened', async (t) => {
@@ -166,17 +259,6 @@ check('in the menu', 'Back closes a side menu that ☰ opened', async (t) => {
   await sleep(500);
   if (!t.inFront()) t.fail('IPTViewer is still open');
 });
-check('in the menu', 'Back, and Back again leaves the app', async (t) => {
-  await t.go('live');
-  await t.press('back');
-  await t.sees('the side menu opens', menu);
-  await t.press('back');
-  for (let i = 0; i < 20 && t.inFront(); i++) await sleep(150);
-  if (t.inFront()) t.fail('The TV\'s home screen is in front');
-  t.toFront();
-  for (let i = 0; i < 20 && !t.inFront(); i++) await sleep(150);
-  await t.sees('the app is as it was', menu, 4000);
-}, 'tv');
 check('in the menu', '↑ ↓ pick a section, OK opens it, and something in it is highlighted', async (t) => {
   for (const [from, to, view] of [['live', 'TV Guide', 'guide'], ['guide', 'Settings', 'settings'], ['settings', 'Watch together', 'together'], ['together', 'Web', 'web'], ['web', 'Live TV', 'live']]) {
     await t.go(from);
@@ -353,6 +435,138 @@ check('settings', 'opening it from the side menu highlights something', async (t
   await t.sees('something in Settings is highlighted', (s) => s.view === 'settings' && closed(s));
 });
 
+// ------------------------------------------------------------------ leaving the app, and coming back to it (TV)
+
+/** Opens the app again from the TV's home screen, where [button] should have led. */
+const comeBack = async (t, button) => {
+  await t.press(button);
+  for (let i = 0; i < 20 && t.inFront(); i++) await sleep(150);
+  if (t.inFront()) t.fail('The TV\'s home screen is in front');
+  await sleep(500);
+  t.toFront();
+  for (let i = 0; i < 20 && !t.inFront(); i++) await sleep(150);
+  if (!t.inFront()) t.fail('IPTViewer is in front again'); // (nothing may be pressed on the TV's own screens)
+};
+for (const view of ['live', 'guide', 'settings', 'web']) {
+  check('coming back', `Back, and Back again leaves the app, and the side menu with it: ${view}`, async (t) => {
+    await t.go(view);
+    await t.press('back');
+    await t.sees('the side menu opens', menu);
+    await comeBack(t, 'back');
+    await t.sees('the side menu is closed', (s) => s.view === view && closed(s), 4000);
+    await t.press('back');
+    await t.sees('Back opens it', menu);
+    await sleep(500);
+    if (!t.inFront()) t.fail('IPTViewer is still open');
+  }, 'tv');
+}
+check('coming back', 'Home in a list: the highlight is where it was', async (t) => {
+  await t.go('live');
+  await t.press('down', 'down', 'down');
+  const { lit: before } = await t.see();
+  await comeBack(t, 'home');
+  await t.sees(`${before} is highlighted`, (s) => closed(s) && s.lit.join() === before.join(), 4000);
+  await t.press('down');
+  await t.sees('↓ goes on from there', (s) => closed(s) && s.lit.join() !== before.join());
+}, 'tv');
+check('coming back', 'Home in full screen: the channel goes on there', async (t) => {
+  await t.go('live', { play: '101' });
+  await t.press('ok');
+  const { channel } = await t.sees('full screen', (s) => s.watching);
+  await comeBack(t, 'home');
+  await t.sees('full screen again, with the same channel', (s) => s.watching && s.channel === channel, 4000);
+  await t.press('back');
+  await t.sees('Back leaves full screen', closed);
+  await t.press('back');
+  await t.sees('and then opens the side menu', menu);
+}, 'tv');
+check('coming back', 'Home with the options open over the picture', async (t) => {
+  await t.go('live', { play: '101' });
+  await t.press('ok');
+  await t.sees('full screen', (s) => s.watching);
+  await t.press('ok:800');
+  await t.sees('the options open', (s) => s.on.popup);
+  await comeBack(t, 'home');
+  const { lit: before } = await t.sees('they are still open, over the picture', (s) => s.channel && s.layers === 2 && s.on.popup && s.lit.length, 4000);
+  await t.press('down');
+  await t.sees('and have the remote', (s) => s.on.popup && s.lit.length && s.lit.join() !== before.join());
+  await t.press('back');
+  await t.sees('Back closes them', (s) => s.watching);
+  await t.press('back');
+  await t.sees('and then leaves full screen', closed);
+}, 'tv');
+check('coming back', 'Home with the channel list open over the picture', async (t) => {
+  await t.go('live', { play: '101' });
+  await t.press('ok');
+  await t.sees('full screen', (s) => s.watching);
+  await t.press('ok');
+  await t.sees('the channel list opens', (s) => s.on.list);
+  await comeBack(t, 'home');
+  await t.sees('full screen again', (s) => s.watching, 4000);
+  await t.press('back');
+  await t.sees('Back leaves full screen', closed);
+}, 'tv');
+check('coming back', 'Home with the side menu open: Back closes it', async (t) => {
+  await t.go('settings');
+  await t.press('menu');
+  await t.sees('the side menu opens', menu);
+  await comeBack(t, 'home');
+  await t.sees('it is still open', menu, 4000);
+  await t.press('back');
+  await t.sees('Back closes it', closed);
+}, 'tv');
+check('coming back', 'Home while typing: Back closes the keyboard, and the arrows work', async (t) => {
+  await t.go('settings', { setup: focus("document.querySelector('[data-section=guide] input')") });
+  await t.press('ok');
+  await sleep(1200);
+  if (!t.keyboardOpen()) t.fail('OK opens the on-screen keyboard');
+  await comeBack(t, 'home');
+  await t.sees('the text box is highlighted', inText, 4000);
+  await sleep(1200);
+  if (t.keyboardOpen()) await t.press('back', 'wait:800'); // (Android opens it again by itself)
+  if (t.keyboardOpen()) t.fail('Back closes the on-screen keyboard');
+  await t.sees('the text box is still highlighted', (s) => closed(s) && inText(s));
+  if (await t.eval('document.body.style.transform')) t.fail('The page is back in its place');
+  await t.press('left');
+  await t.sees('← goes to the list of sections', lit('section: '));
+  await t.press('back');
+  await t.sees('Back opens the side menu', menu);
+}, 'tv');
+check('coming back', 'the TV off and on again: the channel goes on', async (t) => {
+  await t.go('live', { play: '101' });
+  await t.press('ok');
+  const { channel } = await t.sees('full screen', (s) => s.watching);
+  t.run('shell', 'input', 'keyevent', 'KEYCODE_SLEEP');
+  await t.sees('the channel stops', (s) => !s.channel, 5000);
+  t.run('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP');
+  for (let i = 0; i < 20 && !t.inFront(); i++) await sleep(150);
+  if (!t.inFront()) t.fail('IPTViewer is in front again');
+  await t.sees('full screen, with the same channel', (s) => s.watching && s.channel === channel, 5000);
+  await t.press('back');
+  await t.sees('Back leaves full screen', closed);
+}, 'tv');
+check('coming back', 'the TV\'s own settings beside the app, and Back', async (t) => {
+  await t.go('live');
+  await t.press('down', 'down');
+  const { lit: before } = await t.see();
+  t.run('shell', 'am', 'start', '-a', 'android.settings.SETTINGS');
+  for (let i = 0; i < 20 && t.inFront(); i++) await sleep(150);
+  if (t.inFront()) t.fail('The TV\'s settings are in front');
+  await t.press('wait:1500', 'back');
+  for (let i = 0; i < 20 && !t.inFront(); i++) await sleep(150);
+  if (!t.inFront()) t.fail('IPTViewer is in front again');
+  await t.sees(`${before} is highlighted, and the side menu closed`, (s) => closed(s) && s.lit.join() === before.join());
+  await t.press('down');
+  await t.sees('↓ goes on from there', (s) => closed(s) && s.lit.join() !== before.join());
+}, 'tv');
+check('coming back', 'Home on a website: the pointer is there again', async (t) => {
+  await openPage(t);
+  await comeBack(t, 'home');
+  await t.sees('the pointer is on the page', lit('pointer'), 4000);
+  await t.press('back');
+  await t.sees('Back goes to the bar', (s) => closed(s) && !lit('pointer')(s));
+}, 'tv');
+
 // ------------------------------------------------------------------ text boxes
 
 check('text', 'Settings: Back opens the side menu, ← moves on', async (t) => {
@@ -366,6 +580,21 @@ check('text', 'Settings: Back opens the side menu, ← moves on', async (t) => {
   await t.press('left');
   await t.sees('← goes to the list of sections', lit('section: '));
 });
+check('text', 'Settings: ☰ while typing closes the on-screen keyboard, and the side menu has the remote', async (t) => {
+  await t.go('settings', { setup: focus("document.querySelector('[data-section=guide] input')") });
+  for (const wait of [1200, 0]) { // the second time before it is quite there
+    await t.press('ok', `wait:${wait}`);
+    if (wait && !t.keyboardOpen()) t.fail('OK opens the on-screen keyboard');
+    await t.press('menu');
+    await t.sees('the side menu opens', menu);
+    await sleep(1000);
+    await noKeyboard(t);
+    await t.press('up');
+    await t.sees('↑ moves in it', (s) => menu(s) && !lit('menu: Settings')(s));
+    await t.press('back');
+    await t.sees('Back closes it, and the text box is highlighted', (s) => closed(s) && inText(s));
+  }
+}, 'tv');
 check('text', 'Settings: ← in a text moves the cursor until its start', async (t) => {
   await t.go('settings', { setup: "((el) => { el.value = 'abc'; el.focus(); el.setSelectionRange(2, 2); el.scrollIntoView({ block: 'center' }); })(document.querySelector('[data-section=guide] input'))" });
   await t.press('left');
@@ -495,6 +724,18 @@ check('full screen', 'Esc leaves full screen, then opens the side menu', async (
   await t.press('esc');
   await t.sees('Esc opens the side menu', menu);
 }, 'pc');
+check('full screen', 'a pop-up that is open when full screen starts keeps the remote', async (t) => {
+  await t.go('live', { play: '101' });
+  await t.press('ok:800');
+  const { lit: before } = await t.sees('the options open', (s) => s.on.popup && s.lit.length);
+  await t.eval('(tv.enterWatch(), 1)'); // like a reminder's "Watch now", or a friend's picture in a room
+  await t.press('down');
+  await t.sees('↓ moves on in the options', (s) => s.on.popup && s.lit.length && s.lit.join() !== before.join());
+  await t.press('back');
+  await t.sees('Back closes them', (s) => s.watching);
+  await t.press('back');
+  await t.sees('and then leaves full screen', closed);
+});
 check('full screen', 'groups without channels keep the highlight', async (t) => {
   await t.go('live', { play: '101' });
   await t.press('ok');
@@ -605,6 +846,77 @@ check('full screen', 'the star button makes a favorite', async (t) => {
   }
 }, 'tv');
 
+// ------------------------------------------------------------------ a pop-up that opens by itself: a reminder
+
+const remind = (t) => t.eval("import('/js/prefs.js').then(({ prefs }) => (prefs.toggleReminder({ src: app.source.id, id: '102', start: Date.now() + 30e3, end: Date.now() + 18e5, title: 'The Match', name: 'Sky News' }), app.actions.checkReminders(), 1))");
+const watchNow = (s) => s.on.popup && lit('watch now')(s);
+for (const [name, view, how] of [
+  ['Live TV\'s search', 'live', { setup: "document.querySelector('.channels input, .live input').focus()" }],
+  ['a text box in Settings', 'settings', { setup: "document.querySelector('[data-section=guide] input').focus()" }],
+  ['Watch together', 'together', { setup: "document.querySelector('.wt-page input').focus()" }],
+]) {
+  check('reminder', `over a text box it has the remote: ${name}`, async (t) => {
+    await t.go(view, how);
+    await t.sees('a text box is highlighted', inText);
+    await remind(t);
+    await t.sees('"Watch now" is highlighted', watchNow);
+    await t.press('down');
+    await t.sees('↓ goes to "Dismiss"', (s) => s.on.popup && lit('dismiss')(s));
+    await t.press('ok');
+    await t.sees('OK closes it, and the text box is highlighted again', (s) => closed(s) && inText(s));
+    if (t.kind === 'tv') {
+      await sleep(1000);
+      if (t.keyboardOpen()) t.fail('No on-screen keyboard: nobody asked for it');
+    }
+    await remind(t);
+    await t.sees('the next one', watchNow);
+    await t.press('left');
+    await t.sees('← closes it too', (s) => closed(s) && inText(s));
+  });
+}
+for (const view of ['live', 'guide', 'settings', 'together', 'web']) {
+  check('reminder', `while the side menu is open: ${view}`, async (t) => {
+    await t.go(view);
+    if (view === 'settings') await t.press('down'); // (on the PC nothing is highlighted there before the first key)
+    await t.press('menu');
+    await t.sees('the side menu opens', menu);
+    await remind(t);
+    await t.sees('"Watch now" is highlighted, and the side menu is gone', (s) => watchNow(s) && !s.menu && !s.covered);
+    await t.press('back');
+    await t.sees('Back closes it, and something is highlighted', closed);
+    await t.press('menu');
+    await t.sees('☰ opens the side menu', menu);
+  });
+}
+check('reminder', '"Watch now" in Settings: Back goes back there', async (t) => {
+  await t.go('settings');
+  await t.press('down');
+  await remind(t);
+  await t.sees('"Watch now" is highlighted', watchNow);
+  await t.press('ok');
+  await t.sees('the channel is on, in full screen', (s) => s.watching && !!s.channel, 3000);
+  await t.press('back');
+  await t.sees('Back leaves full screen, and something is highlighted', (s) => s.view === 'settings' && closed(s));
+});
+check('reminder', 'while typing on a website', async (t) => {
+  await typeOnPage(t);
+  await remind(t);
+  await t.sees('it is there', (s) => s.on.popup);
+  if (t.kind === 'tv') {
+    await t.press('back'); // the first Back is for the on-screen keyboard
+    await noKeyboard(t);
+    await sleep(300);
+  }
+  await t.press('back');
+  await t.sees('Back closes it', (s) => !s.layers);
+  if (t.kind === 'tv') await t.sees('the pointer is there', lit('pointer'));
+  else {
+    await t.press('h', 'i');
+    await sleep(200);
+    if (await t.site('/page', 'document.querySelector("input").value') !== 'hi') t.fail('Typing goes on');
+  }
+});
+
 // ------------------------------------------------------------------ Web (with a page from the pretend provider)
 
 const openPage = async (t) => {
@@ -675,8 +987,114 @@ check('web', 'on a page: typing in a text box, and Back', async (t) => {
     await sleep(200);
     if (await t.site('/page', 'document.querySelector("input").value') !== 'hi') t.fail('"hi" is in the text box');
     await t.press('esc');
+    await t.sees('Esc: the pointer is back', lit('pointer'), 2500);
+    await t.press('ok');
+    await t.sees('the page has the keyboard again', lit('the website'), 2500);
+    await t.press('wait:300', 'back');
   }
-  await t.sees('the pointer is back', lit('pointer'), 2500);
+  await t.sees('Back: the pointer is back', lit('pointer'), 2500);
+});
+check('web', 'a full-screen video on a page: Back leaves it, ☰ opens the side menu', async (t) => {
+  const full = () => t.eval("document.body.classList.contains('web-fs')");
+  const fill = async () => {
+    // The button is just below the text box.
+    await toBox(t);
+    for (let i = 0; i < 12 && await t.eval("((r, b) => (r.top - b.top + r.height / 2) / b.height)(document.querySelector('.web-cursor').getBoundingClientRect(), document.querySelector('.web-body').getBoundingClientRect())") < 0.55; i++) await t.press('down');
+    await t.press('ok');
+    for (let i = 0; i < 30 && !await full(); i++) await sleep(100);
+    if (!await full()) t.fail('OK on "Full screen" fills the screen');
+    await sleep(600);
+  };
+  const gone = async (what) => {
+    for (let i = 0; i < 20 && await full(); i++) await sleep(100);
+    if (await full()) t.fail(what);
+  };
+  await openPage(t);
+  for (const button of t.kind === 'pc' ? ['back', 'esc'] : ['back']) {
+    await fill();
+    await t.press(button);
+    await gone(`${button} leaves full screen`);
+    await t.sees('the pointer is on the page', (s) => closed(s) && lit('pointer')(s));
+  }
+  await fill();
+  await t.press('menu');
+  await gone('☰ leaves full screen');
+  await t.sees('and opens the side menu', menu);
+  await t.press('right');
+  await t.sees('→ goes back to the pointer', lit('pointer'));
+});
+const typeOnPage = async (t) => {
+  await openPage(t);
+  await toBox(t);
+  await t.press('ok');
+  await t.sees('the page has the keyboard', lit('the website'), 2500);
+  if (t.kind !== 'tv') return;
+  await sleep(1200);
+  if (!t.keyboardOpen()) t.fail('OK opens the on-screen keyboard');
+};
+const noKeyboard = async (t) => {
+  if (t.kind !== 'tv') return;
+  for (let i = 0; i < 10 && t.keyboardOpen(); i++) await sleep(100);
+  if (t.keyboardOpen()) t.fail('The on-screen keyboard is closed');
+};
+check('web', 'on a page: ☰ while typing, and then another section', async (t) => {
+  await typeOnPage(t);
+  await t.press('menu');
+  await t.sees('the side menu opens', menu);
+  await noKeyboard(t);
+  await t.press('up', 'up', 'ok');
+  await t.sees('the guide opens', (s) => s.view === 'guide' && closed(s), 3000);
+  await t.press('ok');
+  await t.sees('OK plays the channel', (s) => !!s.channel);
+  await t.press('back');
+  await t.sees('Back opens the side menu', menu);
+  await t.press('up', 'ok');
+  await t.sees('Live TV opens', (s) => s.view === 'live' && closed(s), 3000);
+  await t.press('ok:800');
+  await t.sees('OK held opens the options', (s) => s.on.popup);
+});
+check('web', 'on a page: ☰ while typing, and → back to the page', async (t) => {
+  await openPage(t);
+  const height = await t.site('/page', 'innerHeight');
+  await typeOnPage(t);
+  await t.press('menu');
+  await t.sees('the side menu opens', menu);
+  await t.press('right');
+  await t.sees('the pointer is back', lit('pointer'));
+  await noKeyboard(t);
+  for (let i = 0; i < 10 && await t.site('/page', 'innerHeight') !== height; i++) await sleep(100);
+  const now = await t.site('/page', 'innerHeight');
+  if (now !== height) t.fail(`The page has all of its place again (${height} → ${now})`);
+});
+check('web', 'on a page: OK on a text box and ☰ at once: the side menu has the remote', async (t) => {
+  await openPage(t);
+  await toBox(t);
+  await t.press('ok', 'menu');
+  await t.sees('the side menu opens', menu);
+  await sleep(1000); // by now the page has found out that this is a text box
+  await noKeyboard(t);
+  await t.press('up');
+  await t.sees('↑ goes to YouTube', (s) => menu(s) && lit('menu: YouTube')(s));
+  await t.press('back');
+  await t.sees('Back closes it, and the pointer is back', lit('pointer'));
+});
+check('web', 'on a page: a click beside the side menu closes it', async (t) => {
+  await openPage(t);
+  await t.press('menu');
+  await t.sees('the side menu opens', menu);
+  const [x, y] = await t.eval("((r) => [r.left + r.width / 2, r.top + r.height * 0.9])(document.querySelector('.web-body').getBoundingClientRect())");
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await t.page.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+  await t.sees('it closes', (s) => !s.menu && !s.covered);
+  await t.press('esc');
+  await t.sees('Esc gives the remote back to the app', (s) => closed(s) && !lit('the website')(s));
+}, 'pc');
+check('web', 'another section by itself while typing on a page (like after signing in to Twitch)', async (t) => {
+  await typeOnPage(t);
+  await t.eval("(app.showView('live'), 1)");
+  await t.sees('Live TV is there', (s) => s.view === 'live' && closed(s), 3000);
+  await noKeyboard(t);
+  await t.press('ok');
+  await t.sees('OK plays the channel', (s) => !!s.channel);
 });
 
 check('web', 'a page that can\'t be opened: OK tries again, ← and Back lead out', async (t) => {
@@ -701,7 +1119,12 @@ check('web', 'a page that can\'t be opened: OK tries again, ← and Back lead ou
     await t.press('ok');
     await t.sees('the page is there', (s) => lit('pointer')(s) && !lit('try again')(s), 6000);
     await t.waitFor("document.querySelector('.web-error').matches('.hidden')");
-    if (await t.site(`:${port}`, 'document.title') !== 'There') t.fail('The page is there');
+    let title;
+    for (let i = 0; i < 30 && title !== 'There'; i++) {
+      await sleep(100);
+      title = await t.site(`:${port}`, 'document.title').catch(() => '');
+    }
+    if (title !== 'There') t.fail(`The page is there (its title is "${title}")`);
     await t.press('back');
     await t.sees('Back goes to the bar', (s) => closed(s) && !lit('pointer')(s));
   } finally {
@@ -711,6 +1134,94 @@ check('web', 'a page that can\'t be opened: OK tries again, ← and Back lead ou
     await t.eval("(app.emit('web-clear'), 1)");
   }
 });
+
+// ------------------------------------------------------------------ in a Watch-together room, with a friend's picture
+
+const friendPlays = (friend) => friend.eval('tv.current?.id');
+check('room', 'on its page the arrows reach everything, ←, Back and ☰ open the side menu', (t) => withFriend(t, async () => {
+  await t.sees('"Full screen" is highlighted', (s) => closed(s) && lit('full screen')(s));
+  for (const b of ['left', 'back', 'menu']) {
+    await t.press(b);
+    await t.sees(`${b} opens the side menu`, menu);
+    await t.press('right');
+    await t.sees('→ goes back', (s) => closed(s) && lit('full screen')(s));
+  }
+  for (const what of ['change channel', 'share my picture', 'talk']) {
+    await t.press('right');
+    await t.sees(`→ goes to "${what}"`, lit(what));
+  }
+  await t.press('down');
+  await t.sees('↓ goes to the reactions', (s) => closed(s) && !lit('talk')(s));
+  await t.until('right', '→ gets to the chat', inText, 9);
+  await t.until('up', '↑ gets to "Leave"', lit('leave'), 3);
+  await t.press('ok');
+  await t.sees('OK leaves the room', (s) => closed(s) && lit('start a room')(s) && !s.channel, 3000);
+}));
+check('room', 'in full screen: another channel for everyone, with ↑ ↓ or from the list', (t) => withFriend(t, async (friend) => {
+  await t.press('ok');
+  await t.sees('full screen', (s) => s.watching, 3000);
+  await t.press('up');
+  await t.sees('↑ asks for the next channel', (s) => s.watching && /Asked Anna/.test(s.toast));
+  await friend.waitFor("tv.current.id === '102'");
+  await t.sees('and it is here too', (s) => s.channel.includes('Sky News'), 4000);
+  for (const [open, close] of [['ok', 'left'], ['left', 'back']]) {
+    await t.press(open);
+    await t.sees(`${open} opens the list of channels`, (s) => s.on.popup && s.lit.length === 1, 3000);
+    if (t.kind === 'tv') {
+      await t.sees('a channel is highlighted', (s) => s.on.popup && lit('item: ')(s));
+      await sleep(900);
+      if (t.keyboardOpen()) t.fail('No on-screen keyboard over it');
+    }
+    await t.press(close);
+    await t.sees(`${close} closes it`, (s) => s.watching);
+  }
+  await t.press('ok');
+  await t.until('down', 'BBC One is highlighted', lit('bbc one'), 6);
+  await t.press('ok');
+  await friend.waitFor("tv.current.id === '101'");
+  await t.sees('it plays here too', (s) => s.watching && s.channel.includes('BBC One'), 4000);
+  await t.press('back');
+  await t.sees('Back leaves full screen', (s) => closed(s) && !s.watching && s.view === 'together');
+}));
+check('room', 'a message from full screen, and then the arrows change the channel again', (t) => withFriend(t, async (friend) => {
+  await t.press('ok');
+  await t.sees('full screen', (s) => s.watching, 3000);
+  if (t.kind === 'tv') {
+    await t.press('ok:900');
+    await t.sees('OK held opens the options', (s) => s.on.popup);
+    await t.until('down', '"Write a message" is highlighted', lit('write a message'), 8);
+    await t.press('ok');
+    await t.sees('the text box is highlighted', inText);
+    await sleep(1200);
+    if (!t.keyboardOpen()) t.fail('The on-screen keyboard is open');
+    await t.press('ok', 'down', 'down', 'down', 'right', 'right', 'right', 'right', 'right', 'right', 'ok'); // q, and its last key
+  } else await t.press('slash', 'wait:200', 'q', 'ok');
+  await friend.waitFor("app.together.lines.some((l) => l.name === 'Test' && l.text === 'q')");
+  await t.press('back');
+  await noKeyboard(t);
+  await t.sees('Back: done typing', (s) => s.watching && !inText(s));
+  await t.press('up');
+  await friend.waitFor("tv.current.id === '102'");
+  await t.press('back');
+  await t.sees('Back leaves full screen', (s) => closed(s) && !s.watching);
+}));
+check('room', 'nothing starts to play over a website: not the friend\'s picture, nor a channel the friend picks', (t) => withFriend(t, async (friend) => {
+  await t.go('web');
+  await friend.eval('(tv.zap(1), 1)');
+  await friend.waitFor("tv.current.id === '102'");
+  await sleep(1500);
+  await t.sees('the friend changed the channel: nothing plays here', (s) => s.view === 'web' && !s.channel, 0);
+  // Now the other way round: the friend watches ours, and we go to the Web section.
+  await t.go('live', { play: '101' });
+  await t.eval('(app.together.share(), 1)');
+  await friend.go('together');
+  await friend.waitFor('tv.current?.room', 15000);
+  await t.go('web');
+  await friend.eval("(app.together.zap(1), app.together.say('And?'), 1)");
+  await t.waitFor("app.together.lines.some((l) => l.text === 'And?')");
+  await t.sees('the friend asked for another channel: nothing plays here', (s) => s.view === 'web' && !s.channel, 0);
+  await friend.waitFor("app.together.lines.some((l) => l.text === 'Test is in the Web section right now')");
+}));
 
 // ------------------------------------------------------------------ YouTube (the real one: needs the internet)
 
@@ -763,6 +1274,18 @@ check('youtube', '← in YouTube\'s own menu opens the side menu, Back closes it
   await t.sees('→ stays in YouTube', lit('the website'));
   if ((await inYouTube(t, YOUTUBE)).includes('its menu')) t.fail('→ leaves YouTube\'s own menu');
 });
+check('youtube', 'Home, and Back twice: YouTube has the remote again when you come back', async (t) => {
+  await youtube(t);
+  await comeBack(t, 'home');
+  await t.sees('YouTube has the remote', lit('the website'), 4000);
+  await t.press('left:1500', 'wait:600');
+  if (!(await inYouTube(t, YOUTUBE)).includes('its menu')) t.fail(`← opens YouTube's own menu (${await inYouTube(t, YOUTUBE)})`);
+  for (let i = 0; i < 4 && !(await t.see()).menu; i++) await t.press('back', 'wait:900');
+  await t.sees('Back leads out of YouTube, into the side menu', menu);
+  await comeBack(t, 'back');
+  await t.sees('the side menu is closed', (s) => s.view === 'youtube' && !s.menu && !s.covered, 4000);
+  await youtube(t);
+}, 'tv');
 check('youtube', '← held a moment too long in YouTube\'s own menu: the next one works too', async (t) => {
   await youtube(t);
   await t.press('left:1500', 'wait:600');
@@ -830,6 +1353,28 @@ check('youtube', 'while YouTube is loading, ← and Back open the side menu', as
   await t.sees('the side menu keeps the remote when YouTube is there', menu);
   await t.press('right');
   await t.sees('YouTube has the remote', lit('the website'));
+});
+check('youtube', 'a reminder over YouTube has the remote, and gives it back', async (t) => {
+  await youtube(t);
+  const before = await inYouTube(t, YOUTUBE);
+  await remind(t);
+  await t.sees('"Watch now" is highlighted', (s) => s.on.popup && lit('watch now')(s));
+  await t.press('down');
+  await t.sees('↓ goes to "Dismiss"', (s) => s.on.popup && lit('dismiss')(s));
+  await t.press('ok');
+  await t.sees('OK closes it, and YouTube has the remote again', (s) => !s.layers && lit('the website')(s));
+  const now = await inYouTube(t, YOUTUBE);
+  if (now !== before) t.fail(`YouTube is as it was (${before} → ${now})`);
+  await remind(t);
+  await t.sees('the next one', (s) => s.on.popup && lit('watch now')(s));
+  await t.press('back');
+  await t.sees('Back closes it too', (s) => !s.layers && lit('the website')(s));
+  await remind(t);
+  await t.sees('and one more', (s) => s.on.popup && lit('watch now')(s));
+  await t.press('ok');
+  const { channel } = await t.sees('the channel is on, in full screen', (s) => s.watching && !!s.channel, 3000);
+  await t.press('back');
+  await t.sees('Back leaves full screen, to where the channel is', (s) => s.view === 'live' && closed(s) && s.channel === channel, 3000);
 });
 check('youtube', 'OK held on YouTube in the side menu picks nothing in YouTube', async (t) => {
   await youtube(t);

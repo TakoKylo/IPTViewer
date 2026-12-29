@@ -288,7 +288,7 @@ export const app = {
       else app.view?.focus?.();
       return;
     }
-    while (app.layers.length) app.popLayer(app.layers.at(-1));
+    while (app.layers.length) app.popLayer(app.layers.at(-1), { give: false });
     app.view?.unmount?.();
     $('#view').replaceChildren();
     // Settings keeps the channel playing in a small corner player, Watch together shows it;
@@ -305,17 +305,31 @@ export const app = {
   },
 
   // ----- layers (overlays that take the keyboard while open)
-  pushLayer(layer) {
+  /** [under]: below what is open already, which keeps the keyboard. */
+  pushLayer(layer, { under = false } = {}) {
+    const [lowest] = app.layers;
+    const page = document.activeElement;
+    if (under && lowest) {
+      layer.took = lowest.took;
+      lowest.took = null;
+    } else if (app.railOpen) layer.took = railFrom;
+    // Typing on a website goes on when a reminder comes. (Back closes it all the same.)
+    else layer.took = app.viewId === 'web' && isWebsite(page) ? page : takeKeys();
     app.closeRail();
-    app.layers.push(layer);
+    if (under) app.layers.unshift(layer);
+    else app.layers.push(layer);
     if (layer.el) $('#layers').append(layer.el);
   },
-  popLayer(layer) {
+  /** [give] false: the section closes too, so it doesn't need the keys back. */
+  popLayer(layer, { give = true } = {}) {
     const i = app.layers.indexOf(layer);
     if (i < 0) return;
     app.layers.splice(i, 1);
     layer.el?.remove();
     layer.onClose?.();
+    const above = app.layers[i];
+    if (above) above.took = above.took?.isConnected ? above.took : layer.took;
+    else if (give) giveKeys(layer.took);
   },
 
   // ----- rail (the side menu)
@@ -326,11 +340,7 @@ export const app = {
     app.railCursor = Math.max(0, MENU.findIndex((m) => m.id === app.viewId));
     body.classList.add('rail-open');
     body.classList.toggle('rail-by-back', byBack);
-    // The keys are for the menu now. Something that kept the focus would still show as highlighted, and a text box
-    // or a website would get them instead.
-    const el = document.activeElement;
-    railFrom = el === body ? null : el;
-    railFrom?.blur();
+    railFrom = takeKeys();
     renderRailCursor();
   },
   closeRail() {
@@ -340,7 +350,7 @@ export const app = {
   /** Closes the side menu, and goes on where the keys were before. */
   leaveRail() {
     app.closeRail();
-    if (railFrom?.isConnected) railFrom.focus({ preventScroll: true });
+    giveKeys(railFrom);
     app.view?.focus?.();
   },
   /** ☰: opens the side menu from anywhere, over whatever is open. Again: closes it. */
@@ -547,7 +557,7 @@ app.native?.on('web:key', (d) => {
   else if (d.key === 'menu') app.sideMenu();
   else if (d.press) press(d.press);
   else if ((app.viewId === 'web' || app.viewId === 'youtube') && !app.layers.length && !app.railOpen) app.view?.onNative?.(d);
-  else if (d.key === 'browser-backward') press('GoBack');
+  else if (['back', 'browser-backward', 'Escape'].includes(d.key)) press('GoBack'); // for what is open over it
 });
 
 // Volume indicator (instead of a toast for every key press).
@@ -591,6 +601,29 @@ lightQuery.addEventListener('change', () => {
 });
 
 let railFrom = null; // what had the focus when the side menu opened
+
+const isWebsite = (el) => !!el?.matches('webview, web-page');
+
+/**
+ * For the side menu or a pop-up that opens. Something that kept the focus would still show as highlighted, and a text
+ * box or a website would get the keys instead. Returns what had them.
+ */
+function takeKeys() {
+  const el = document.activeElement;
+  if (!el || el === body) return null;
+  el.blur();
+  return el;
+}
+
+/** And when it closes: they go back to what had them, or whatever else the section highlights. */
+function giveKeys(el) {
+  if (el && el === document.activeElement) return; // it kept them
+  app.givingKeys = true; // (nobody asked for the on-screen keyboard, see tv-shell.js)
+  // Whether a website gets them again is up to the section it is in.
+  if (el?.isConnected && !isWebsite(el)) el.focus({ preventScroll: true });
+  else if (!app.layers.length) app.view?.focus?.();
+  app.givingKeys = false;
+}
 
 function renderRailCursor() {
   document.querySelectorAll('.rail-item').forEach((el, i) => el.classList.toggle('cursor', i === app.railCursor));
@@ -769,6 +802,10 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mousedown', (e) => {
   wake();
   if (app.railOpen && !e.target.closest('#rail')) app.closeRail(); // the keys go to what was clicked
+});
+// The same for a click on a website, which only the website itself hears of.
+window.addEventListener('blur', () => {
+  if (app.railOpen && document.activeElement?.matches('webview')) app.closeRail();
 });
 
 const currentTarget = () => app.layers.at(-1) || (app.railOpen ? railCtl : app.view);

@@ -276,6 +276,9 @@ function setupGuest(wc) {
     if (key === 'Escape' && !pageFullScreen) {
       event.preventDefault();
       sendToApp('web:key', { key: 'Escape' });
+    } else if (key === 'BrowserBack') { // a remote's Back. (The mouse's isn't a key, see attachToWindow.)
+      event.preventDefault();
+      if (!input.isAutoRepeat) sendToApp('web:key', { key: 'back' });
     } else if (key === 'F11') {
       event.preventDefault();
       w?.setFullScreen(!w.isFullScreen());

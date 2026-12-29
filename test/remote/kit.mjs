@@ -65,6 +65,8 @@ export async function open(kind, options) {
       await t.eval(`(document.activeElement?.blur?.(), [...app.layers].reverse().forEach((l) => app.popLayer(l)), app.closeRail(), document.querySelector('#toasts').replaceChildren(), ${play ? '' : 'tv.stop(),'} 1)`);
       // (Without the channel of the check before, which Live TV and the guide would go back to.)
       await t.eval("import('/js/prefs.js').then(({ prefs }) => (app.source && prefs.setLast(app.source.id, { channel: '', group: '' }), 1))");
+      if (view === 'web') await t.eval("(app.emit('web-clear'), 1)"); // (closes the page that is still open there)
+      if (!playlist) await t.eval('app.twitch.ready.then(() => 1)'); // (then Live TV waits for the livestreams, and Twitch can be slow)
       await t.eval(`(app.liveGroup = '__all', app.showView('${view}', { force: true }), 1)`);
       await t.sees(`${view} opens`, (s) => s.view === view, 3000);
       if (play) {

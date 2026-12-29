@@ -151,6 +151,9 @@ class WebPage extends HTMLElement {
   blur() {
     super.blur();
     native.send('page:blur', this.page);
+    // Nobody types there any more. (While a website has Android's focus, there is no "focusout" to tell the app so.)
+    native.send('text', false);
+    native.send('keyboard:close');
   }
   sendInputEvent({ type, x, y, deltaY, keyCode }) {
     const at = { id: this.page, x: x / innerWidth, y: y / innerWidth };

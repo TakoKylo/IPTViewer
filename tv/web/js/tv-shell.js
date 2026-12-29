@@ -79,8 +79,10 @@ function back() {
   if (page && app.viewId === 'youtube') page.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); // YouTube's own Back
   else if (page) app.view.onNative({ key: 'Escape' }); // done typing on a website
   else if (body.classList.contains('web-fs')) native.send('page:unfull');
-  else if (app.railOpen && app.railByBack) native.send('leave'); // (opened with ← or ☰, Back only closes it)
-  else press('GoBack');
+  else if (app.railOpen && app.railByBack) { // (opened with ← or ☰, Back only closes it)
+    app.leaveRail(); // or it would still be open the next time
+    native.send('leave');
+  } else press('GoBack');
 }
 
 const t = app.tv;
@@ -162,7 +164,7 @@ document.addEventListener('focusin', (e) => {
   e.target.setAttribute('autocorrect', 'off');
   // OK on something that leads to a text box ("Add", "Search"): typing is what comes next. And an open keyboard whose
   // "Next" led here has to hear what this box is for (a password, for example).
-  if (covered || performance.now() - pressedOk < 700) openKeyboardSoon();
+  if (!app.givingKeys && (covered || performance.now() - pressedOk < 700)) openKeyboardSoon();
 });
 document.addEventListener('focusout', () => native.send('text', false));
 document.addEventListener('click', (e) => e.isTrusted && isTextInput(e.target) && openKeyboard()); // with a mouse
@@ -173,7 +175,13 @@ function openKeyboard() {
   selected = box.value && box.selectionStart === 0 && box.selectionEnd === box.value.length ? box : null;
   native.send('keyboard:open');
 }
-native.on('keyboard:open', openKeyboard);
+/** OK was pressed where the app thinks there is something to type in. */
+native.on('keyboard:open', () => {
+  if (isTextInput(document.activeElement) || focusedPage()) return openKeyboard();
+  // There isn't (any more), so OK was meant for what is highlighted.
+  native.send('text', false);
+  for (const type of ['keydown', 'keyup']) (document.activeElement || body).dispatchEvent(new KeyboardEvent(type, { key: 'Enter', bubbles: true, cancelable: true }));
+});
 /** For a text box that has just got the focus: the WebView knows about it two frames later. */
 const openKeyboardSoon = () => requestAnimationFrame(() => requestAnimationFrame(openKeyboard));
 
@@ -192,8 +200,9 @@ native.on('keyboard', ({ shown, height }) => {
   // Google's keyboard puts the cursor at the end when it opens.
   if (shown && selected) setTimeout((box) => document.activeElement === box && box.select(), 250, selected);
   selected = null;
-  // Closed over a website: typing there is done, so the remote moves the pointer again.
+  // Closed over a website, or the room's chat beside the picture: typing is done, so the remote does there what it did before.
   if (!shown && app.viewId === 'web' && focusedPage()) app.view.onNative({ key: 'Escape' });
+  else if (!shown && app.together.typing) document.activeElement.blur();
   showTextBox();
 });
 document.addEventListener('focusin', showTextBox);

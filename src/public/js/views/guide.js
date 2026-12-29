@@ -1,5 +1,5 @@
 // TV Guide: a timeline grid of channels x programmes with a live preview.
-import { h, icon, logoBox, setLogo, fmtTime, fmtDay, fmtMinutes, isTV } from '../util.js';
+import { h, icon, logoBox, setLogo, fmtTime, fmtDay, fmtMinutes, isTV, waitMsg } from '../util.js';
 import { prefs } from '../prefs.js';
 import { VGrid } from '../vgrid.js';
 import * as epg from '../epgcache.js';
@@ -32,6 +32,7 @@ export function guideView(app) {
   let gi = 0;
   let list = [];
   let onGroups = false; // TV: the remote is on the group buttons, above the first channel
+  let waiting = null; // the message in the grid until the channels are there
   let viewStart = floor30(Date.now());
   let focusTime = Date.now();
   let ro = null;
@@ -299,13 +300,17 @@ export function guideView(app) {
   }
 
   async function load() {
+    waiting = waitMsg('Loading channels…');
+    grid.el.append(waiting.el);
     try {
       await app.catalog('live');
     } catch (err) {
-      grid.setCount(0, { empty: `Could not load channels: ${err.message}` });
+      waiting.failed('Could not load channels', err.message, () => app.showView('guide', { force: true }));
       return;
     }
     if (!root.isConnected) return;
+    waiting.el.remove();
+    waiting = null;
     groups = app.liveGroups();
     let i = groups.findIndex((g) => g.id === app.liveGroup);
     if (i < 0 || !groups[i].count) i = Math.max(0, groups.findIndex((g) => g.count));
@@ -425,7 +430,7 @@ export function guideView(app) {
 
     onKey(e) {
       const k = e.key;
-      if (!app.data.live) return false;
+      if (waiting) return waiting.onKey(e);
       if (/^\d$/.test(k)) {
         tv.digit(k);
         return true;

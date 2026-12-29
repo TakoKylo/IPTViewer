@@ -3,6 +3,24 @@
 Each section is the release note for that version on the Releases page, and what the app shows
 under "What's new" when it finds the update.
 
+## 1.5.6
+
+### Fixed: the remote and the side menu
+- On the TV, the side menu is closed when you come back to the app. After leaving with Back it was still open.
+- On the TV, ☰ also closes the on-screen keyboard when you were typing on a website. The keyboard stayed over the side menu,
+  and after that OK and Back did nothing.
+- The remote can answer a reminder wherever you are. Over YouTube, a website or a text box, the buttons went to what was behind it.
+  **Watch now** leaves YouTube or the website for the channel.
+- Options that are open when a channel goes to full screen, or when you press Home on the TV, no longer get stuck over the picture.
+- While channels are loading, Back opens the side menu. If they can't be loaded, OK presses **Try again**, in the TV Guide too.
+- On the PC, a remote's Back works while you type on a website and in a website's full-screen video.
+  A click on a website closes an open side menu.
+
+### Fixed: Watch together
+- On the TV, **Change channel** highlights a channel. The on-screen keyboard used to cover the list.
+- On the TV, ↑ and ↓ change the channel again as soon as the keyboard is closed after a message.
+- A friend's picture no longer starts to play while you are in YouTube or on a website.
+
 ## 1.5.5
 
 ### New

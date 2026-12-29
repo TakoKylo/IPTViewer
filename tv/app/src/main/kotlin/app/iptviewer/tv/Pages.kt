@@ -118,7 +118,9 @@ class Pages(
     val focused get() = typing?.front
 
     private fun release() {
+        val site = typing
         typing = null
+        site?.lay() // it may have made room for the on-screen keyboard
         if (!ui.isFocused) ui.requestFocus()
     }
 

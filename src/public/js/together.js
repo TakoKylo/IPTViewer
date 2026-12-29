@@ -825,7 +825,10 @@ export function createTogether(app) {
     };
   }
 
-  /** Show the room's picture when it starts or changes (unless you're busy watching your own channel). */
+  /** In Web and YouTube the player is off: nothing may start there by itself. */
+  const inBrowser = () => ['web', 'youtube'].includes(app.viewId);
+
+  /** Show the room's picture when it starts or changes (unless you're busy watching something else). */
   function follow({ force = false } = {}) {
     if (!room) return;
     const p = sharerPeer();
@@ -848,7 +851,7 @@ export function createTogether(app) {
       app.tv.refreshBanner?.();
       return;
     }
-    const busy = cur && !cur.room && app.viewId !== 'together';
+    const busy = (cur && !cur.room && app.viewId !== 'together') || inBrowser();
     if (busy && !force) {
       if (toldAbout !== p.id) {
         toldAbout = p.id;
@@ -863,8 +866,15 @@ export function createTogether(app) {
 
   // ---------------------------------------------------------------- remote control (anyone can change the channel)
 
+  /** Tells a friend who wants another channel that there is no picture to change. */
+  function away(p) {
+    if (!inBrowser()) return false;
+    p.dc.send(JSON.stringify({ t: 'note', text: `${name()} is in the ${app.viewId === 'web' ? 'Web' : 'YouTube'} section right now` }));
+    return true;
+  }
+
   function remoteZap(p, dir) {
-    if (app.viewId === 'web') return p.dc.send(JSON.stringify({ t: 'note', text: `${name()} is in the Web section right now` }));
+    if (away(p)) return;
     app.tv.zap(dir);
     const it = app.tv.current;
     if (it) changed(memberName(p), it);
@@ -874,7 +884,7 @@ export function createTogether(app) {
     const it = app.itemById(id);
     if (!it) return p.dc.send(JSON.stringify({ t: 'note', text: 'That channel isn\'t available any more' }));
     if (it.tw && !it.tw.live) return p.dc.send(JSON.stringify({ t: 'note', text: `${it.name} is offline right now` }));
-    if (app.viewId === 'web') return p.dc.send(JSON.stringify({ t: 'note', text: `${name()} is in the Web section right now` }));
+    if (away(p)) return;
     app.tv.play(it, app.tv.list.length ? app.tv.list : it.tw ? app.twitch.list() : app.liveList('__all'));
     changed(memberName(p), it);
   }
@@ -1141,10 +1151,12 @@ export function createTogether(app) {
     });
     let rows = []; // [{ item } | { header }]
     let cursor = -1; // -1: the search box
+    let first = isTV; // a TV highlights the first channel once the list is there: in the search box its keyboard would open over it
     let seq = 0;
 
     const selectable = (i) => rows[i] && !rows[i].header && !rows[i].item.off;
     const paint = () => {
+      if (first) return;
       [...list.children].forEach((n, i) => n.classList.toggle('focus', i === cursor));
       if (cursor < 0) input.focus();
       else {
@@ -1178,6 +1190,7 @@ export function createTogether(app) {
         if (my !== seq) return;
         rows = [];
         status.textContent = err.message;
+        first = false;
         return render();
       }
       if (my !== seq) return;
@@ -1188,6 +1201,8 @@ export function createTogether(app) {
       }
       status.textContent = q ? 'No channels match.' : `Type to search ${who}'s channels.`;
       if (cursor >= rows.length) cursor = -1;
+      if (first) cursor = rows.findIndex((_, i) => selectable(i));
+      first = false;
       render();
     };
     let typeTimer = null;
@@ -1223,8 +1238,10 @@ export function createTogether(app) {
         switch (e.key) {
           case 'ArrowDown': move(1); return true;
           case 'ArrowUp': move(-1); return true;
+          case 'PageDown': case 'ChannelDown': for (let i = 0; i < 8; i++) move(1); return true;
+          case 'PageUp': case 'ChannelUp': for (let i = 0; i < 8; i++) move(-1); return true;
           case 'Enter': if (cursor >= 0) choose(); else move(1); return true;
-          case 'Escape': case 'GoBack': close(); return true;
+          case 'Escape': case 'GoBack': case 'ArrowLeft': close(); return true;
           case 'Backspace': if (cursor < 0) return false; close(); return true;
           default: return cursor < 0 ? false : !isTextInput(document.activeElement);
         }
@@ -1235,7 +1252,7 @@ export function createTogether(app) {
     }
     app.pushLayer(layer);
     load('');
-    requestAnimationFrame(() => input.focus());
+    requestAnimationFrame(paint);
   }
 
   // ---------------------------------------------------------------- joining and leaving

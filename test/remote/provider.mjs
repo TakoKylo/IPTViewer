@@ -82,7 +82,7 @@ const server = http.createServer((req, res) => {
   // For the Web section: a text box in the middle (where the pointer starts), and enough to scroll.
   if (u.pathname === '/page') {
     res.writeHead(200, { 'Content-Type': 'text/html' });
-    return res.end('<!doctype html><meta name="viewport" content="width=device-width"><title>Test page</title><style>body{margin:0;height:3000px;font:20px sans-serif}input{position:absolute;left:25%;top:20vh;width:50%;height:30vh;font-size:30px}</style><input placeholder="Type here"><a href="/page?2" style="position:absolute;top:70vh;left:45%">A link</a>');
+    return res.end('<!doctype html><meta name="viewport" content="width=device-width"><title>Test page</title><style>body{margin:0;height:3000px;font:20px sans-serif}input{position:absolute;left:25%;top:20vh;width:50%;height:30vh;font-size:30px}</style><input placeholder="Type here"><a href="/page?2" style="position:absolute;top:70vh;left:45%">A link</a><button onclick="document.querySelector(\'div\').requestFullscreen()" style="position:absolute;top:52vh;left:25%;width:50%;height:12vh;font-size:20px">Full screen</button><div style="position:absolute;top:80vh;background:#246;color:#fff">As if it was a video</div>');
   }
   // Channels that don't work: /_break?id=… switches one off (and on again), and says how often somebody has tried it.
   if (u.pathname === '/_break') {
