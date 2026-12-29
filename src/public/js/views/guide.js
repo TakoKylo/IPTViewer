@@ -68,15 +68,15 @@ export function guideView(app) {
     const vs = viewStart;
     const ve = viewEnd();
     const now = Date.now();
-    const focused = i === grid.cursor && !app.railOpen;
+    const focused = i === grid.cursor;
     const fp = focused ? progAt(progs, focusTime) : null;
+    const x = (t) => ((Math.max(vs, Math.min(t, ve)) - vs) / 60000) * pxPerMin;
     const cells = [];
     for (const p of progs || []) {
       if (p[1] <= vs) continue;
       if (p[0] >= ve) break;
-      const l = ((Math.max(p[0], vs) - vs) / 60000) * pxPerMin;
-      const r = ((Math.min(p[1], ve) - vs) / 60000) * pxPerMin;
-      const w = r - l - 4;
+      const l = x(p[0]);
+      const w = Math.max(p === fp ? 6 : 0, x(p[1]) - l - 4); // (what is highlighted always shows)
       if (w < 2) continue;
       let cls = 'g-cell';
       if (p[0] <= now && p[1] > now) cls += ' now';
@@ -95,6 +95,13 @@ export function guideView(app) {
     if (!cells.length) {
       cells.push(h('div', { class: `g-cell empty${focused ? ' focus' : ''}`, style: { left: '2px', right: '2px' } },
         h('div', { class: 't', text: it.tw ? (it.tw.live ? 'Live' : 'Offline') : progs ? 'No programme information' : 'Loading…' })));
+    } else if (focused && !fp) {
+      // Nothing is known about the highlighted time: then the gap is highlighted.
+      const l = Math.max(0, ...progs.filter((p) => p[1] <= focusTime).map((p) => x(p[1])));
+      const r = Math.min(x(ve), ...progs.filter((p) => p[0] > focusTime).map((p) => x(p[0])));
+      const w = Math.max(6, r - l - 4);
+      cells.push(h('div', { class: 'g-cell empty focus', style: { left: `${l + 2}px`, width: `${w}px` } },
+        h('div', { class: 't', text: w > 110 ? 'No programme information' : '' })));
     }
     n._track.replaceChildren(...cells);
   }
@@ -106,10 +113,14 @@ export function guideView(app) {
       spans.push(h('span', { style: { left: `${((t - viewStart) / 60000) * pxPerMin}px`, width: `${(SLOT / 60000) * pxPerMin}px` }, text: fmtTime(t) }));
     }
     timesEl.replaceChildren(...spans);
-    cornerEl.textContent = fmtDay(Math.max(viewStart, focusTime));
+    renderDay();
     const x = ((Date.now() - viewStart) / 60000) * pxPerMin;
     nowLine.style.display = x >= 0 && x <= timesEl.clientWidth ? '' : 'none';
     nowLine.style.left = `${cornerEl.offsetWidth + x}px`;
+  }
+
+  function renderDay() {
+    cornerEl.textContent = fmtDay(Math.max(viewStart, focusTime));
   }
 
   function rescale() {
@@ -183,34 +194,44 @@ export function guideView(app) {
     updateInfo();
   }
 
-  function changeGroup(dir) {
-    if (!groups.length) return;
-    let i = gi;
-    for (let n = 0; n < groups.length; n++) {
-      i = (i + dir + groups.length) % groups.length;
-      if (groups[i].count) break;
+  /** The next group with channels in it, after the last one the first again (unless [wrap] is off). False: there is none. */
+  function changeGroup(dir, { wrap = true } = {}) {
+    for (let n = 1; n <= groups.length; n++) {
+      const i = gi + dir * n;
+      if (!wrap && !groups[i]) return false;
+      const at = (i + groups.length * 2) % groups.length;
+      if (groups[at].count) {
+        setGroup(at);
+        return true;
+      }
     }
-    setGroup(i);
+    return false;
   }
 
   function focusGroups(on) {
     onGroups = on;
-    infoEl.querySelector('.guide-group').classList.toggle('focus', on);
+    root.classList.toggle('on-groups', on);
     grid.setFocused(!on);
   }
 
-  /** Move to the previous/next programme in the focused row. Returns false at the left edge. */
+  /**
+   * Move to the previous/next programme in the focused row. Returns false at the left edge, where the side menu opens:
+   * that is what is on now, or on channels with catch-up the oldest programme that can be replayed.
+   */
   function moveH(dir) {
     const it = list[grid.cursor];
     const progs = (it && epg.get(it.id)) || [];
     const cur = progAt(progs, focusTime);
+    const from = viewStart;
     if (dir > 0) {
-      const target = cur ? progs.find((p) => p[0] >= cur[1]) : progs.find((p) => p[0] > focusTime);
-      const t = target ? target[0] : cur ? cur[1] : floor30(focusTime) + SLOT;
+      const target = progs.find((p) => (cur ? p[0] >= cur[1] : p[0] > focusTime));
+      if (!target && progs.length) return true; // the last one that is known
+      const t = target ? target[0] : floor30(focusTime) + SLOT;
       if (t > maxStart() + SPAN_MIN * 60e3) return true;
       focusTime = t;
       if (focusTime >= viewEnd() - SLOT) viewStart = Math.min(maxStart(), floor30(focusTime) - SLOT);
     } else {
+      const now = Date.now();
       let target = null;
       const ref = cur ? cur[0] : focusTime;
       for (let j = progs.length - 1; j >= 0; j--) {
@@ -220,18 +241,22 @@ export function guideView(app) {
         }
       }
       if (target) {
+        if (target[1] <= minStart() || (target[1] <= now && !replayable(it, target))) return false;
         focusTime = Math.max(target[0], minStart());
-        if (target[1] <= minStart()) return false;
-      } else if (cur && cur[0] < viewStart) {
-        focusTime = Math.max(cur[0], minStart());
-      } else if (!cur && floor30(focusTime) - SLOT >= minStart() && !progs.length) {
-        focusTime = floor30(focusTime) - SLOT;
+      } else if (!progs.length && focusTime > now) {
+        focusTime = Math.max(now, floor30(focusTime) - SLOT);
       } else {
         return false;
       }
       if (focusTime < viewStart) viewStart = Math.max(minStart(), floor30(focusTime));
     }
-    redraw();
+    if (viewStart !== from) {
+      redraw();
+    } else {
+      renderDay();
+      grid.refreshItem(grid.cursor);
+      updateInfo();
+    }
     return true;
   }
 
@@ -318,8 +343,9 @@ export function guideView(app) {
         overscan: 2,
         create: createRow,
         render: renderRow,
-        onCursor: () => {
-          grid.refresh();
+        onCursor: (i, prev) => {
+          grid.refreshItem(prev);
+          grid.refreshItem(i);
           updateInfo();
         },
         onClick: (i, e, dbl) => {
@@ -397,10 +423,6 @@ export function guideView(app) {
       grid?.destroy();
     },
 
-    focus() {
-      grid?.refresh();
-    },
-
     onKey(e) {
       const k = e.key;
       if (!app.data.live) return false;
@@ -413,15 +435,16 @@ export function guideView(app) {
         return true;
       }
       if (onGroups) {
-        if (k === 'ArrowLeft' || k === 'ArrowRight') changeGroup(k === 'ArrowLeft' ? -1 : 1);
-        else focusGroups(false);
-        return k !== 'GoBack';
+        if (k === 'ArrowLeft') return changeGroup(-1, { wrap: false }); // before the first group: the side menu
+        if (k === 'ArrowRight') changeGroup(1, { wrap: false });
+        else if (k !== 'ArrowUp') focusGroups(false);
+        return !['GoBack', 'Escape', 'Backspace'].includes(k);
       }
       switch (k) {
-        case 'ArrowUp': if (!grid.move(0, -1) && isTV) focusGroups(true); return true;
+        case 'ArrowUp': if (!grid.move(0, -1)) focusGroups(true); return true;
         case 'ArrowDown': grid.move(0, 1); return true;
-        case 'PageUp': grid.page(-1); return true;
-        case 'PageDown': grid.page(1); return true;
+        case 'PageUp': case 'ChannelUp': grid.page(-1); return true;
+        case 'PageDown': case 'ChannelDown': grid.page(1); return true;
         case 'ArrowLeft': return moveH(-1);
         case 'ArrowRight': moveH(1); return true;
         case 'Enter': play(grid.cursor); return true;
@@ -431,13 +454,7 @@ export function guideView(app) {
         case '[': case ',': changeGroup(-1); return true;
         case ']': case '.': changeGroup(1); return true;
         case 'Home': goNow(); return true;
-        case 'Escape': case 'Backspace':
-          if (tv.current) {
-            tv.enterWatch();
-            return true;
-          }
-          return false;
-        default: return false;
+        default: return false; // Back, and ← at the left edge: the side menu
       }
     },
   };

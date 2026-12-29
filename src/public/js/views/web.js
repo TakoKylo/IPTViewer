@@ -72,6 +72,7 @@ function createShell(app) {
         : 'With the keyboard or remote: arrows move the pointer, OK clicks, Back goes back, Esc goes to the address bar, hold OK for options.' })));
   const cursor = h('div', { class: 'web-cursor hidden' });
   const hint = h('div', { class: 'web-hint hidden' });
+  const againBtn = h('button', { class: 'btn', html: `${icon('refresh')} Try again`, onclick: () => reload() });
   const errorBox = h('div', { class: 'web-error hidden' });
   const sink = h('div', { class: 'web-sink', tabindex: '-1' });
   const page = h('div', { class: 'web-body' }, start, errorBox, cursor, hint);
@@ -98,9 +99,10 @@ function createShell(app) {
   let visible = false;
   let blockedNow = 0;
   let adblockInfo = null;
+  let failed = ''; // the address that could not be opened, while the page says so
 
   const bookmarks = () => prefs.ui('bookmarks', DEFAULT_BOOKMARKS);
-  const currentUrl = () => (ready && started ? wv.getURL() : '');
+  const currentUrl = () => failed || (ready && started ? wv.getURL() : '');
 
   function showHint(text, ms = 3500) {
     hint.textContent = text;
@@ -114,7 +116,9 @@ function createShell(app) {
     bar.forEach((b, i) => b.classList.toggle('focus', zone === 'bar' && i === barIndex && b !== address));
     addressBox.classList.toggle('focus', zone === 'bar' && barIndex === 4);
     [...tiles.children].forEach((t, i) => t.classList.toggle('focus', zone === 'start' && i === tileIndex));
-    cursor.classList.toggle('hidden', zone !== 'page' || startShown);
+    cursor.classList.toggle('hidden', zone !== 'page' || startShown || !!failed);
+    errorBox.classList.toggle('hidden', startShown || !failed);
+    againBtn.classList.toggle('focus', zone === 'page' && !!failed);
     root.classList.toggle('typing', zone === 'native');
     root.dataset.zone = zone;
   }
@@ -218,6 +222,20 @@ function createShell(app) {
   }
 
   // ---------------------------------------------------------------- the page (<webview>)
+  /** Says that the page could not be opened, and why, with a button to try again. '' takes it away. */
+  function showError(url, why) {
+    failed = url;
+    if (url) {
+      errorBox.replaceChildren(
+        h('span', { class: 'err-icon', html: icon('alert') }),
+        h('h2', { text: 'This page could not be opened' }),
+        h('p', { class: 'muted', text: `${hostOf(url) || url}: ${why}` }),
+        h('div', { class: 'actions' }, againBtn));
+      if (zone === 'native') setZone('page'); // the keyboard has nothing to do on the page any more
+    }
+    paint();
+  }
+
   function ensureWebview(url) {
     if (wv) return;
     wv = document.createElement('webview');
@@ -236,7 +254,7 @@ function createShell(app) {
       syncButtons();
     });
     wv.addEventListener('did-navigate', (e) => {
-      errorBox.classList.add('hidden');
+      showError('');
       favicon = '';
       if (document.activeElement !== address) address.value = e.url;
       syncButtons();
@@ -253,12 +271,7 @@ function createShell(app) {
     });
     wv.addEventListener('did-fail-load', (e) => {
       if (!e.isMainFrame || e.errorCode === -3) return; // -3: cancelled (e.g. a new navigation)
-      errorBox.replaceChildren(
-        h('span', { class: 'err-icon', html: icon('alert') }),
-        h('h2', { text: 'This page could not be opened' }),
-        h('p', { class: 'muted', text: `${hostOf(e.validatedURL) || e.validatedURL}: ${e.errorDescription || `error ${e.errorCode}`}` }),
-        h('div', { class: 'actions' }, h('button', { class: 'btn primary', html: `${icon('refresh')} Try again`, onclick: () => reload() })));
-      errorBox.classList.remove('hidden');
+      showError(e.validatedURL || address.value, e.errorDescription || `error ${e.errorCode}`);
     });
     // A video started on the page: TV playback was already stopped when you opened Web.
     wv.addEventListener('enter-html-full-screen', () => document.body.classList.add('web-fs'));
@@ -287,7 +300,7 @@ function createShell(app) {
     if (document.activeElement === old) sink.focus({ preventScroll: true });
     old.remove();
     hint.classList.add('hidden');
-    errorBox.classList.add('hidden');
+    showError('');
     showStart(true);
   }
 
@@ -336,7 +349,7 @@ function createShell(app) {
     if (!url) return;
     started = true;
     showStart(false);
-    errorBox.classList.add('hidden');
+    showError('');
     address.value = url;
     if (!wv) ensureWebview(url);
     else wv.loadURL(url).catch(() => {});
@@ -362,8 +375,10 @@ function createShell(app) {
   }
 
   function reload() {
-    errorBox.classList.add('hidden');
+    const url = failed;
+    showError('');
     if (ready) wv.reload();
+    else if (url) wv.loadURL(url).catch(() => {}); // the first page there was
   }
 
   function pauseMedia() {
@@ -462,7 +477,7 @@ function createShell(app) {
     if (ready) wv.sendInputEvent({ type: 'mouseMove', x: Math.round(px), y: Math.round(py) });
   }
 
-  const KEY_CODES = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space' };
+  const KEY_CODES = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'Space', ChannelUp: 'PageUp', ChannelDown: 'PageDown' };
 
   /** The page should have the keyboard but a key reached the app: hand it on to the page. */
   function forwardKey(e) {
@@ -544,9 +559,27 @@ function createShell(app) {
   });
   sink.addEventListener('keydown', () => {}); // focus target so keys reach the app, not the page
 
+  /** Along the bar to the next button that can be pressed. False: there is none. */
+  function alongBar(step) {
+    let i = barIndex + step;
+    while (bar[i]?.disabled) i += step;
+    if (!bar[i]) return false;
+    barIndex = i;
+    paint();
+    return true;
+  }
+
   function onKey(e) {
     const k = e.key;
     if (document.activeElement === address) {
+      if (k === 'ArrowLeft' || k === 'ArrowRight') { // the text cursor can't go further
+        const moved = alongBar(k === 'ArrowLeft' ? -1 : 1);
+        if (moved) {
+          address.blur();
+          sink.focus({ preventScroll: true });
+        }
+        return moved || k === 'ArrowRight';
+      }
       if (k === 'Enter') {
         const v = address.value;
         address.blur();
@@ -569,7 +602,7 @@ function createShell(app) {
       return false;
     }
     if (zone === 'native') {
-      if (k === 'Escape') onNative({ key: 'Escape' });
+      if (k === 'Escape' || k === 'GoBack') onNative({ key: 'Escape' });
       else forwardKey(e);
       return true;
     }
@@ -583,16 +616,8 @@ function createShell(app) {
     if (zone === 'bar') {
       switch (k) {
         case 'ArrowLeft':
-          if (barIndex === 0) return false; // → main menu
-          barIndex--;
-          while (barIndex > 0 && bar[barIndex].disabled) barIndex--;
-          paint();
-          return true;
-        case 'ArrowRight':
-          barIndex = Math.min(bar.length - 1, barIndex + 1);
-          while (barIndex < bar.length - 1 && bar[barIndex].disabled) barIndex++;
-          paint();
-          return true;
+          return alongBar(-1); // nothing to the left: the side menu
+        case 'ArrowRight': alongBar(1); return true;
         case 'ArrowDown': setZone(startShown ? 'start' : 'page'); return true;
         case 'ArrowUp': return true;
         case 'Enter':
@@ -642,17 +667,28 @@ function createShell(app) {
       return true;
     }
 
+    // zone 'page', which could not be opened: there is only the button to try again
+    if (failed) {
+      if (k === 'ArrowLeft') return false; // the side menu
+      if (k === 'ArrowUp') setZone('bar');
+      if (k === 'Enter') reload();
+      if (['ArrowUp', 'ArrowDown', 'ArrowRight', 'Enter'].includes(k)) return true;
+    }
+
     // zone 'page': the on-screen pointer
     switch (k) {
-      case 'ArrowLeft': movePointer(-1, 0, e.repeat); return true;
+      case 'ArrowLeft':
+        if (px <= 2 && !e.repeat) return false; // at the left edge, once more: the side menu
+        movePointer(-1, 0, e.repeat);
+        return true;
       case 'ArrowRight': movePointer(1, 0, e.repeat); return true;
       case 'ArrowUp': movePointer(0, -1, e.repeat); return true;
       case 'ArrowDown': movePointer(0, 1, e.repeat); return true;
       case 'PageUp': case 'ChannelUp': wheel(-page.clientHeight * 0.8); return true;
       case 'PageDown': case 'ChannelDown': case ' ': wheel(page.clientHeight * 0.8); return true;
       case 'Enter': click(); return true;
-      case 'EnterLong': case 'ContextMenu': pageMenu(); return true;
-      case 'Backspace': case 'GoBack': case 'BrowserBack':
+      case 'EnterLong': pageMenu(); return true;
+      case 'Backspace': case 'GoBack':
         if (ready && wv.canGoBack()) goBack();
         else setZone('bar');
         return true;
@@ -705,6 +741,12 @@ function createShell(app) {
       if (zone === 'native') setZone(startShown ? 'start' : 'page');
       else paint();
     },
+    /** A video on the page fills the screen: back to the page. */
+    leaveFullscreen() {
+      if (!document.body.classList.contains('web-fs')) return;
+      if (isTV) native.send('page:unfull');
+      else wv?.executeJavaScript('document.exitFullscreen()').catch(() => {});
+    },
   };
 }
 
@@ -738,6 +780,10 @@ export function webView(app) {
 
     onNative(d) {
       shell?.onNative(d);
+    },
+
+    leaveFullscreen() {
+      shell?.leaveFullscreen();
     },
 
     onKey(e) {

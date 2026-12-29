@@ -140,7 +140,19 @@ export function setLogo(box, url, name) {
   }
 }
 
-export const fmtTime = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+let clock;
+let clockAt = 0;
+export function fmtTime(t) {
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return '';
+  // Making the formatter takes far longer than using it, and the guide shows hundreds of times. (A new one every
+  // minute, in case the computer's time zone changes.)
+  if (!clock || Math.abs(Date.now() - clockAt) > 60e3) {
+    clock = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+    clockAt = Date.now();
+  }
+  return clock.format(d);
+}
 
 export function fmtDuration(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '--:--';

@@ -100,6 +100,7 @@ class WebPage extends HTMLElement {
       case 'fullscreen': tell(m.on ? 'enter-html-full-screen' : 'leave-html-full-screen'); break;
       case 'focus': super.focus({ preventScroll: true }); break; // a click on the page
       case 'close': tell('close'); break;
+      case 'left': if (focusedPage() === this) app.view.onNative?.({ key: 'left' }); break; // ← had nowhere to go in YouTube
       default:
     }
   }

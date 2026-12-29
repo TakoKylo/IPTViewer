@@ -62,6 +62,12 @@ export function liveView(app) {
     gGrid?.setFocused(z === 'groups');
     cGrid?.setFocused(z === 'channels');
   }
+  /** An empty list has nothing to highlight: the keys go to the groups, or stay in the search box. */
+  function leaveEmpty() {
+    if (zone !== 'channels' || list.length) return;
+    if (query) searchInput.focus();
+    else setZone('groups');
+  }
 
   // ---------------------------------------------------------------- rows
 
@@ -226,6 +232,7 @@ export function liveView(app) {
     progs = nextProgs || [];
     cGrid.setCount(list.length, opts);
     if (isHeader(cGrid.cursor)) cGrid.setCursor(cGrid.cursor + 1, { silent: true });
+    leaveEmpty();
   }
 
   function selectGroup(i, { cursorTo = null } = {}) {
@@ -341,6 +348,7 @@ export function liveView(app) {
     gGrid.setCount(groups.length, { cursor: gi, center: true });
     selectGroup(gi, { cursorTo: tv.current?.id || last.channel });
     setZone('channels');
+    leaveEmpty();
     const resumed = tv.resume();
     if (opts?.boot && resumed && prefs.ui('startup', 'browse') === 'fullscreen') tv.enterWatch();
   }
@@ -475,6 +483,7 @@ export function liveView(app) {
           if (groupId === '__fav' && !query) {
             list = app.liveList('__fav');
             cGrid.setCount(list.length, { cursor: cGrid.cursor, empty: FAV_EMPTY });
+            leaveEmpty();
           } else cGrid.refresh();
         }),
         app.on('groups', () => {
@@ -494,6 +503,7 @@ export function liveView(app) {
             const i = groups.findIndex((g) => g.id === '__twitch');
             gGrid.setCursor(i, { silent: true });
             selectGroup(i);
+            setZone('channels');
             return;
           }
           if (groupId === '__twitch' && !query) {
@@ -502,6 +512,10 @@ export function liveView(app) {
             const idx = list.findIndex((x) => x.id === keep);
             cGrid.setCount(list.length, { cursor: idx >= 0 ? idx : Math.min(cGrid.cursor, list.length - 1), empty: 'No livestreams yet. Add Twitch channels in Settings → Livestreams.' });
             if (isHeader(cGrid.cursor)) cGrid.setCursor(cGrid.cursor + 1, { silent: true });
+            if (defaultGroup && list.length) {
+              defaultGroup = false;
+              setZone('channels');
+            } else leaveEmpty();
           } else if (!groups.some((g) => g.id === groupId)) {
             selectGroup(0);
           } else cGrid.refresh();
@@ -540,6 +554,7 @@ export function liveView(app) {
 
     focus() {
       setZone(zone === 'search' ? 'channels' : zone === 'gsearch' ? 'groups' : zone);
+      leaveEmpty();
     },
 
     onKey(e) {
@@ -547,37 +562,44 @@ export function liveView(app) {
       if (document.activeElement === searchInput) zone = 'search';
       if (document.activeElement === groupInput) zone = 'gsearch';
       if (zone === 'gsearch') {
-        if (k === 'Escape') {
-          clearGroupSearch();
+        if (k === 'Escape' || k === 'GoBack' || k === 'ArrowLeft') {
+          const typed = (k !== 'ArrowLeft' || !groups.length) && clearGroupSearch();
           groupInput.blur();
           setZone('groups');
-          return true;
+          return (typed && k !== 'ArrowLeft') || k === 'Escape'; // nothing to clear: a remote's Back opens the side menu, like ←
         }
         if (k === 'ArrowDown') {
+          if (!groups.length) return true;
           groupInput.blur();
           setZone('groups');
           return true;
         }
         if (k === 'Enter') {
           // Open the group under the cursor (the first match, after typing).
+          if (!groups.length) return true;
           groupInput.blur();
-          if (groups.length) {
-            selectGroup(gGrid.cursor);
-            setZone('channels');
-          } else setZone('groups');
+          selectGroup(gGrid.cursor);
+          setZone(list.length ? 'channels' : 'groups');
           return true;
         }
         return false;
       }
       if (zone === 'search') {
-        if (k === 'Escape') {
+        if (k === 'Escape' || k === 'GoBack') {
+          const typed = !!searchInput.value;
           searchInput.value = '';
           searchInput.blur();
-          runSearch();
+          if (typed) runSearch();
           setZone('channels');
+          return typed || k === 'Escape';
+        }
+        if (k === 'ArrowLeft') {
+          searchInput.blur();
+          setZone('groups');
           return true;
         }
         if (k === 'ArrowDown' || k === 'Enter') {
+          if (!list.length) return true;
           searchInput.blur();
           setZone('channels');
           return true;
@@ -632,28 +654,21 @@ export function liveView(app) {
             }
             return true;
           case 'ArrowDown': gGrid.move(0, 1); previewGroup(); return true;
-          case 'PageUp': gGrid.page(-1); previewGroup(); return true;
-          case 'PageDown': gGrid.page(1); previewGroup(); return true;
+          case 'PageUp': case 'ChannelUp': gGrid.page(-1); previewGroup(); return true;
+          case 'PageDown': case 'ChannelDown': gGrid.page(1); previewGroup(); return true;
           case 'Enter': case 'ArrowRight':
             if (groups[gGrid.cursor]?.id === ADD.id) {
               if (k === 'Enter') addPlaylist();
               return true;
             }
             if (groups[gGrid.cursor]?.id !== groupId || query) selectGroup(gGrid.cursor);
-            setZone('channels');
+            if (list.length) setZone('channels'); // else there is nothing to go to
             return true;
           case 'EnterLong':
             if (groups[gGrid.cursor]?.id === '__recent') app.actions.clearHistoryMenu();
             else app.actions.manageGroups();
             return true;
-          case 'Escape': case 'Backspace':
-            if (clearGroupSearch()) return true;
-            if (tv.current) {
-              tv.enterWatch();
-              return true;
-            }
-            return false;
-          case 'GoBack': return clearGroupSearch(); // a remote's Back: then the side menu
+          case 'Escape': case 'Backspace': case 'GoBack': return clearGroupSearch(); // then the side menu
           default: return false;
         }
       }
@@ -672,8 +687,8 @@ export function liveView(app) {
           }
           return true;
         case 'ArrowDown': step(1); return true;
-        case 'PageUp': cGrid.page(-1); return true;
-        case 'PageDown': cGrid.page(1); return true;
+        case 'PageUp': case 'ChannelUp': cGrid.page(-1); return true;
+        case 'PageDown': case 'ChannelDown': cGrid.page(1); return true;
         case 'Home': cGrid.setCursor(0); return true;
         case 'End': cGrid.setCursor(list.length - 1); return true;
         case 'Enter': activate(cGrid.cursor); return true;
@@ -681,19 +696,7 @@ export function liveView(app) {
         case 'ColorF2Yellow': if (list[cGrid.cursor]?.id) tv.toggleFav(list[cGrid.cursor]); return true; // a coloured button
         case 'ArrowLeft': setZone('groups'); return true;
         case 'ArrowRight': if (tv.current) tv.enterWatch(); return true;
-        case 'Escape': case 'Backspace':
-          if (query) {
-            searchInput.value = '';
-            runSearch();
-            return true;
-          }
-          if (tv.current) {
-            tv.enterWatch();
-            return true;
-          }
-          setZone('groups');
-          return true;
-        case 'GoBack':
+        case 'Escape': case 'Backspace': case 'GoBack': // out of the search, then the side menu
           if (!query) return false;
           searchInput.value = '';
           runSearch();

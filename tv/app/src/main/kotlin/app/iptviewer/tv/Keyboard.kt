@@ -20,6 +20,14 @@ class Keyboard(root: View, private val changed: (shown: Boolean, height: Float) 
     /** The interface, or a web page in front of it, has the focus in a text box. */
     var inTextBox = false
 
+    /** Keyboards: somebody typed a letter on them. (Some remotes say that they have every key there is.) */
+    private val keyboards = HashSet<Int>()
+    private fun fromRemote(e: KeyEvent): Boolean {
+        if (e.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) return false
+        if (Character.isLetter(e.unicodeChar)) keyboards += e.deviceId
+        return e.deviceId !in keyboards
+    }
+
     init {
         if (Build.VERSION.SDK_INT >= 30) {
             val keyboard = WindowInsets.Type.ime()
@@ -44,10 +52,13 @@ class Keyboard(root: View, private val changed: (shown: Boolean, height: Float) 
 
     /** OK on a text box: true when it is up to the keyboard now, and nobody else should get the key. */
     fun wants(e: KeyEvent): Boolean {
-        // A real keyboard's Enter keeps its meaning: done typing.
-        val ok = e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || (e.keyCode == KeyEvent.KEYCODE_ENTER && e.device?.keyboardType != android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC && e.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0)
+        val remote = fromRemote(e) // a real keyboard's Enter keeps its meaning: done typing
+        val ok = e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || (e.keyCode == KeyEvent.KEYCODE_ENTER && remote)
         return ok && inTextBox && !shown
     }
+
+    /** ← and → of a remote go on to what is beside the text box. Only a keyboard moves the cursor in the text. */
+    fun passes(e: KeyEvent) = (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) && inTextBox && !shown && fromRemote(e)
 
     fun open(view: View) {
         // (Asking again for the focus would make a WebView move it to the page's next element.)

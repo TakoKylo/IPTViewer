@@ -241,12 +241,12 @@ export function createTV(app) {
         return true;
       }
       const catchup = tv.mode === 'catchup';
-      // The remote can't reach the buttons on the picture: OK does what the first one does.
-      if (isTV && k === 'Enter' && player.state === 'error') {
+      // A remote can't reach the buttons on the picture: OK does what the first one does.
+      if (k === 'Enter' && player.state === 'error') {
         player.retry();
         return true;
       }
-      if (isTV && k === 'Enter' && player.state === 'ended') {
+      if (k === 'Enter' && player.state === 'ended') {
         tv.goLive();
         return true;
       }

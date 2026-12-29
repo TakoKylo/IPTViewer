@@ -7,7 +7,7 @@ There is a version for your TV as well: see [Google TV](#google-tv).
 
 - **Live TV**: groups, a channel list showing what's on now, a live preview, and full screen with a channel banner.
   Press OK in full screen for a channel list over the picture.
-- **TV Guide**: a programme grid (EPG) for every group, 6 hours back and up to a few days ahead.
+- **TV Guide**: a programme grid (EPG) for every group, up to a few days ahead, and 6 hours back on channels with catch-up.
 - **Catch-up / start over**: replay past programmes on channels where your provider keeps an archive (Xtream logins).
   Pause, skip back and forward, or jump back to live.
 - **Reminders**: pick a future programme in the guide and choose *Remind me*. The app asks whether to switch a minute before it starts.
@@ -88,8 +88,8 @@ The full list is in Settings → Remote & keyboard. A keyboard or mouse connecte
 | ↑ ↓ ← → | Move around · in full screen, ↑ ↓ change channel |
 | OK | Play channel · press again for full screen · in full screen: channel list |
 | Hold OK | Options. In full screen also: pause, previous channel, start over, chat, game stats, quality, picture size, sleep timer |
-| Back | Back · open the menu |
-| Hold Back | Open the menu from anywhere, YouTube and websites too. Back in the menu leaves the app |
+| Back | Back · open the side menu · once more: leave the app |
+| Hold Back, or Menu (☰) on remotes that have it | Open the side menu from anywhere, YouTube and websites too |
 | CH + / − | Next / previous channel · in lists: a page up / down |
 | 0–9 | Jump to a channel number |
 | ↑ on the first channel | Search |
@@ -302,11 +302,14 @@ Press **?** or **F1** in the app for the full list.
 | ↑ ↓ ← → | Move around |
 | OK / Enter | Play channel · press again for full screen |
 | Hold OK / right-click | Channel options: favorite, catch-up, start over, convert, copy link… |
-| ← / Esc | Back · open the menu |
+| ← / Esc | Back · open the side menu |
+| Menu / F10 | Side menu: open it from anywhere, close it again |
 | 0–9 | Jump to a channel number |
 | Type letters | Search channels and programmes (in the group list: search groups) |
-| [ ] | Change group in the TV Guide |
+| [ ] | Change group in the TV Guide (or ↑ on the first channel, then ← →) |
 | Ctrl+Shift+N | Private mode on / off |
+
+On a remote for the PC, **Back** does what Esc does, **☰** and **Home** are the Menu key, and the channel, play and skip buttons work too.
 
 ### In full screen
 
@@ -350,7 +353,7 @@ Media keys (play/pause, next/previous track) also work, and the mouse shows an o
 | ↑ ↓ ← → | Move around |
 | OK | Pick |
 | Esc / Backspace | Back (on YouTube's home screen: leave) |
-| Menu / F10 | Side menu |
+| Menu / F10 | Side menu (also ← in YouTube's own menu) |
 | F5 | Start YouTube again from its home screen |
 | F11 | Full screen |
 
@@ -363,7 +366,7 @@ Media keys (play/pause, next/previous track) also work, and the mouse shows an o
 | PgUp / PgDn | Scroll a screen up / down |
 | Backspace | Previous page |
 | Hold OK | Page options: bookmark, zoom, ad blocker |
-| Esc | Address bar (then ← for the menu) |
+| Esc | Address bar (again: side menu) |
 | F6 / Ctrl+L | Type an address |
 
 ## Notes
@@ -384,6 +387,7 @@ npm run build          # build installer + portable exe into dist/
 npm run build:tv       # build the Google TV app into dist/ (needs the Android SDK, see tv/README.md)
 npm run icons          # regenerate the app icon
 npm run server         # run only the internal server (debugging) on http://127.0.0.1:8732
+npm run test:remote pc # press a remote's buttons in the real app and check what happens (test/remote/README.md)
 npm run release        # publish the built exes and the Google TV app as a GitHub release (see below)
 ```
 
@@ -402,3 +406,4 @@ Source layout:
 - `src/public/`: the interface.
 - `tv/`: the Google TV app. It uses `src/server.js`, `src/lib/` and `src/public/` as they are, so most changes there reach both apps.
   [tv/README.md](tv/README.md) explains how it works and how to build it.
+- `test/remote/`: presses a remote's buttons in both apps and checks what happens on the screen.

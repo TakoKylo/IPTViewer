@@ -91,6 +91,8 @@ export const app = {
   liveGroup: null,
   railOpen: false,
   railCursor: 0,
+  /** The side menu was opened with Back, so on a TV Back again leaves the app. */
+  railByBack: false,
   player: new Player(video),
   tv: null,
   actions: null,
@@ -279,9 +281,11 @@ export const app = {
 
   showView(id, opts = {}) {
     if (!app.source && !['settings', 'web', 'youtube', 'together'].includes(id)) id = 'settings';
+    const wasInRail = app.railOpen;
     app.closeRail();
     if (app.viewId === id && !opts.force) {
-      app.view?.focus?.();
+      if (wasInRail) app.leaveRail();
+      else app.view?.focus?.();
       return;
     }
     while (app.layers.length) app.popLayer(app.layers.at(-1));
@@ -294,7 +298,7 @@ export const app = {
     app.viewId = id;
     body.dataset.view = id;
     app.view = VIEWS[id](app);
-    app.view.mount($('#view'), opts);
+    app.view.mount($('#view'), { ...opts, byKeys: wasInRail });
     for (const el of document.querySelectorAll('.rail-item')) el.classList.toggle('active', el.dataset.id === id);
     app.layoutStage();
     renderStatus({ state: app.player.state, message: app.player.message });
@@ -314,17 +318,40 @@ export const app = {
     layer.onClose?.();
   },
 
-  // ----- rail
-  focusRail() {
-    if (app.layers.length) return;
+  // ----- rail (the side menu)
+  focusRail({ byBack = false } = {}) {
+    if (app.layers.length || app.railOpen) return;
     app.railOpen = true;
+    app.railByBack = byBack;
     app.railCursor = Math.max(0, MENU.findIndex((m) => m.id === app.viewId));
     body.classList.add('rail-open');
+    body.classList.toggle('rail-by-back', byBack);
+    // The keys are for the menu now. Something that kept the focus would still show as highlighted, and a text box
+    // or a website would get them instead.
+    const el = document.activeElement;
+    railFrom = el === body ? null : el;
+    railFrom?.blur();
     renderRailCursor();
   },
   closeRail() {
     app.railOpen = false;
-    body.classList.remove('rail-open');
+    body.classList.remove('rail-open', 'rail-by-back');
+  },
+  /** Closes the side menu, and goes on where the keys were before. */
+  leaveRail() {
+    app.closeRail();
+    if (railFrom?.isConnected) railFrom.focus({ preventScroll: true });
+    app.view?.focus?.();
+  },
+  /** ☰: opens the side menu from anywhere, over whatever is open. Again: closes it. */
+  sideMenu() {
+    if (app.railOpen) {
+      app.leaveRail();
+      return;
+    }
+    while (app.layers.length) app.popLayer(app.layers.at(-1));
+    app.view?.leaveFullscreen?.();
+    app.focusRail();
   },
 
   // ----- video stage
@@ -397,7 +424,7 @@ export const app = {
   /** Modal confirm dialog. Resolves true/false. */
   confirm({ title, text, ok = 'OK', cancel = 'Cancel', danger = false }) {
     return new Promise((resolve) => {
-      let focus = 1;
+      let focus = danger ? 0 : 1; // one press too many mustn't remove anything
       const buttons = [
         h('button', { class: 'btn', text: cancel, onclick: () => done(false) }),
         h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, text: ok, onclick: () => done(true) }),
@@ -408,10 +435,10 @@ export const app = {
           h('div', { class: 'dialog' }, h('h3', { text: title }), text ? h('p', { text }) : null, h('div', { class: 'actions' }, buttons))),
         onKey(e) {
           if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-            focus = focus ? 0 : 1;
+            focus = e.key === 'ArrowLeft' ? 0 : 1;
             paint();
           } else if (e.key === 'Enter') done(focus === 1);
-          else if (e.key === 'Escape' || e.key === 'Backspace') done(false);
+          else if (['Escape', 'Backspace', 'GoBack'].includes(e.key)) done(false);
           return true;
         },
       };
@@ -513,10 +540,14 @@ app.on('together', () => {
   document.querySelector('.rail-item[data-id="together"]')?.classList.toggle('in-room', app.together.inRoom);
 });
 
-// Keys pressed inside a web page (or YouTube) that belong to the app (Esc, Ctrl+L, Ctrl+Shift+N, menu, mouse back/forward).
+// Keys pressed inside a web page (or YouTube) that belong to the app (Esc, Ctrl+L, Ctrl+Shift+N, menu), and buttons
+// that aren't keys to the page: the mouse's back / forward, and some of a remote's (web-main.js).
 app.native?.on('web:key', (d) => {
   if (d.key === 'private') app.togglePrivate();
-  else if ((app.viewId === 'web' || app.viewId === 'youtube') && !app.layers.length) app.view?.onNative?.(d);
+  else if (d.key === 'menu') app.sideMenu();
+  else if (d.press) press(d.press);
+  else if ((app.viewId === 'web' || app.viewId === 'youtube') && !app.layers.length && !app.railOpen) app.view?.onNative?.(d);
+  else if (d.key === 'browser-backward') press('GoBack');
 });
 
 // Volume indicator (instead of a toast for every key press).
@@ -546,6 +577,7 @@ function renderRail() {
       onclick: () => app.showView(m.id),
     }));
   }
+  if (isTV) rail.append(h('div', { class: 'rail-hint', text: 'Back again to leave the app' }));
 }
 
 /** Put the chosen theme on <html> and tell the window (title bar, web pages) which one it is. */
@@ -557,6 +589,8 @@ function applyTheme() {
 lightQuery.addEventListener('change', () => {
   if (app.theme === 'system') applyTheme();
 });
+
+let railFrom = null; // what had the focus when the side menu opened
 
 function renderRailCursor() {
   document.querySelectorAll('.rail-item').forEach((el, i) => el.classList.toggle('cursor', i === app.railCursor));
@@ -579,8 +613,8 @@ const railCtl = {
         return true;
       case 'Escape':
       case 'Backspace':
-        app.closeRail();
-        app.view?.focus?.();
+      case 'GoBack':
+        app.leaveRail();
         return true;
       default:
         return e.key === 'ArrowLeft';
@@ -717,21 +751,59 @@ function wake() {
 }
 
 // Mouse activity shows the pointer and on-screen controls; they hide again after 3s or on any key.
+// "with-mouse" stays until the next key: only then things open under the pointer, like the side menu. (It may
+// rest there while somebody uses a remote.)
 let mouseTimer = null;
-window.addEventListener('mousemove', () => {
+let mouseAt = '';
+window.addEventListener('mousemove', (e) => {
+  const at = `${e.screenX},${e.screenY}`;
+  if (at === mouseAt) return; // the page moved under it, not the mouse
+  mouseAt = at;
   const wasActive = body.classList.contains('mouse-active');
-  body.classList.add('mouse-active');
+  body.classList.add('mouse-active', 'with-mouse');
   clearTimeout(mouseTimer);
   mouseTimer = setTimeout(() => body.classList.remove('mouse-active'), 3000);
   wake();
   if (!wasActive) app.layers.at(-1)?.onMouseMove?.();
 });
-window.addEventListener('mousedown', wake);
+window.addEventListener('mousedown', (e) => {
+  wake();
+  if (app.railOpen && !e.target.closest('#rail')) app.closeRail(); // the keys go to what was clicked
+});
 
 const currentTarget = () => app.layers.at(-1) || (app.railOpen ? railCtl : app.view);
 const synth = (key) => ({ key, synthetic: true, repeat: false, target: document.activeElement, preventDefault() {}, stopPropagation() {} });
 
+/** Other names of the same buttons: a remote's Back and Home on a PC, and the ☰ (≣) key. */
+const ALIAS = { BrowserBack: 'GoBack', BrowserHome: 'SideMenu', ContextMenu: 'SideMenu', F10: 'SideMenu' };
+/** Keys that go on while they are held. Any other key counts once, however long it is held: OK, Back, a number… */
+const REPEATS = /^(Arrow|Page|Channel|MediaFast|MediaRew|Tab$|[-+=_[\],.]$)/;
+
+/** Runs while the last step of the highlight isn't on the screen yet. */
+let undrawn = 0;
+function stepped() {
+  const done = () => {
+    clearTimeout(undrawn);
+    undrawn = 0;
+  };
+  clearTimeout(undrawn);
+  undrawn = setTimeout(done, 500); // nothing is drawn while the window can't be seen
+  requestAnimationFrame(() => setTimeout(done));
+}
+
+/**
+ * In a text box ← and → move the text cursor. When it can't go further (or for a remote's arrows, which don't move
+ * it at all, see tv-shell.js) they go on to what is beside the box, like on any other control.
+ */
+export function movesTextCursor(e, box = document.activeElement) {
+  if (!isTextInput(box) || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return false;
+  if (isTV && !e.isTrusted) return false;
+  const end = e.key === 'ArrowLeft' ? 0 : box.value?.length;
+  return e.repeat || e.shiftKey || box.selectionStart !== end || box.selectionEnd !== end;
+}
+
 function dispatch(target, e) {
+  if (movesTextCursor(e)) return false;
   let handled = false;
   try {
     handled = !!target?.onKey?.(e);
@@ -743,12 +815,19 @@ function dispatch(target, e) {
     return true;
   }
   // Unhandled "back"/"left" in a view opens the main menu, like a TV app.
-  if (!handled && target === app.view && !isTextInput(document.activeElement)
-    && ['ArrowLeft', 'Escape', 'Backspace', 'GoBack'].includes(e.key)) {
-    app.focusRail();
+  if (!handled && target === app.view && ['ArrowLeft', 'Escape', 'Backspace', 'GoBack'].includes(e.key)
+    && !(e.key === 'Backspace' && isTextInput(document.activeElement))) {
+    app.focusRail({ byBack: e.key !== 'ArrowLeft' });
     handled = true;
   }
   return handled;
+}
+
+/** A button that didn't come as a key of the page. */
+function press(key) {
+  wake();
+  if (key === 'SideMenu') app.sideMenu();
+  else dispatch(currentTarget(), synth(key));
 }
 
 // OK/Enter supports long-press (hold ~0.6s) for favorites, like a remote.
@@ -762,11 +841,28 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'F11' || e.key === 'F12') return;
   if (e.key === 'F1') e.preventDefault();
   wake();
-  body.classList.remove('mouse-active');
+  body.classList.remove('mouse-active', 'with-mouse');
+  const alias = ALIAS[e.key];
+  // Held a moment too long, OK would press the same button again and again, or answer the question it just opened.
+  if (e.repeat && !REPEATS.test(e.key) && (alias || !isTextInput(document.activeElement) || ['Enter', 'Escape', 'GoBack'].includes(e.key))) {
+    e.preventDefault();
+    return;
+  }
+  // A held arrow sends more steps than a slow TV can draw. They must not queue up, or the highlight runs on for
+  // seconds after the button was let go.
+  if (e.repeat && undrawn && !isTextInput(document.activeElement)) {
+    e.preventDefault();
+    return;
+  }
+  if (alias) {
+    e.preventDefault();
+    press(alias);
+    return;
+  }
   const target = currentTarget();
   if (e.key === 'Enter' && target?.longPress && !isTextInput(document.activeElement)) {
     e.preventDefault();
-    if (e.repeat || enter) return;
+    if (enter) return;
     const state = { long: false };
     state.timer = setTimeout(() => {
       state.long = true;
@@ -777,6 +873,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Tab' && target !== app.view) e.preventDefault();
   if (dispatch(target, e)) e.preventDefault();
+  stepped();
 });
 document.addEventListener('keyup', (e) => {
   if (e.key !== 'Enter' || !enter) return;

@@ -1055,7 +1055,7 @@ export function createTogether(app) {
       e.preventDefault();
       e.stopPropagation();
       sendTyped();
-    } else if (e.key === 'Escape') {
+    } else if (['Escape', 'GoBack', 'BrowserBack'].includes(e.key)) {
       e.preventDefault();
       e.stopPropagation();
       pInput.value = '';

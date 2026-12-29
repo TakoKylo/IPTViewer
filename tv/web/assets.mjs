@@ -105,10 +105,22 @@ write('server/worker.js', fs.readFileSync(path.join(here, 'worker.js')));
 // ---------------------------------------------------------------- websites
 // Scripts that websites run first (Pages.kt). They are not part of the interface, so they go beside its folder.
 write('../page-size.js', fs.readFileSync(path.join(here, 'page/page-size.js')));
-// The same ad remover the PC app's YouTube section uses (src/yt-preload.cjs), and one for YouTube's website.
-const yt = read('src/yt-preload.cjs').match(/\nfunction adfree\(\) \{\n[\s\S]*?\n\}\n/)?.[0];
-if (!yt) throw new Error('tv/web/assets.mjs: src/yt-preload.cjs no longer has its adfree() function.');
-write('../youtube-tv.js', `(${yt.trim()})();\n`);
-write('../youtube-web.js', `(${yt.trim()})();\n${fs.readFileSync(path.join(here, 'page/youtube-web.js'), 'utf8')}`);
+// The same as in the PC app's YouTube section (src/yt-preload.cjs): the ad remover, also for YouTube's website, and
+// what opens the side menu with ←. (It calls the app with a line in the console, see Pages.kt.)
+function fromYouTube(name) {
+  const code = read('src/yt-preload.cjs').match(new RegExp(`\\nfunction ${name}\\(\\w*\\) \\{\\n[\\s\\S]*?\\n\\}\\n`))?.[0];
+  if (!code) throw new Error(`tv/web/assets.mjs: src/yt-preload.cjs no longer has its ${name}() function.`);
+  return code.trim();
+}
+write('../youtube-tv.js', `(${fromYouTube('adfree')})();\n`);
+write('../youtube-web.js', `(${fromYouTube('adfree')})();\n${fs.readFileSync(path.join(here, 'page/youtube-web.js'), 'utf8')}`);
+// YouTube's "Exit" closes its window, which Android only lets a page do as long as it hasn't been anywhere else. So that
+// calls the app, too.
+write('../youtube-menu.js', `((call) => {
+${fromYouTube('leaveLeft')}
+leaveLeft(() => call('left'));
+if (window === top) window.close = () => call('close');
+})(console.debug.bind(console, 'IPTViewer:'));
+`);
 
 console.log(`Web files for the TV app: ${files(web).length} in ${web}`);

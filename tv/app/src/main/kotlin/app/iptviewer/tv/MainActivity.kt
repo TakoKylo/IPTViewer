@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.util.Rational
+import android.util.SparseArray
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var nowPlaying: NowPlaying
     private var picture = JSONObject() // where the interface wants the picture
     private var microphone: PermissionRequest? = null
+    private val pressed = SparseArray<(KeyEvent) -> Boolean>() // buttons that are down, and who gets them
     private val remote = Remote { key, repeat -> bridge.emit("key", JSONObject().put("key", key).put("repeat", repeat)) }
     private val saved by lazy { getSharedPreferences("window", Context.MODE_PRIVATE) }
 
@@ -141,17 +143,43 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * A press belongs to where it began, until the button is let go: holding OK on "YouTube" in the side menu mustn't
+     * go on to pick a video there, and the interface has to hear that a button it got is up again.
+     */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (keyboard.wants(e)) {
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) bridge.emit("keyboard:open")
-            return true
-        }
+        val up = e.action == KeyEvent.ACTION_UP
+        if (!up && e.repeatCount == 0) pressed.put(e.keyCode, taker(e))
+        val take = pressed.get(e.keyCode) ?: return true
+        if (up) pressed.remove(e.keyCode)
+        return take(e)
+    }
+
+    /** Who gets a button that was just pressed. */
+    private fun taker(e: KeyEvent): (KeyEvent) -> Boolean {
         val page = pages.focused
-        if (remote.handle(e, page != null)) return true
+        if (keyboard.wants(e)) {
+            bridge.emit("keyboard:open")
+            return { true }
+        }
+        if (remote.takes(e, page != null)) return { remote.handle(it).let { true } }
+        if (page == null && keyboard.passes(e)) {
+            val key = if (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) "ArrowLeft" else "ArrowRight"
+            return { if (it.action == KeyEvent.ACTION_DOWN) remote.press(key, it.repeatCount > 0).let { true } else true }
+        }
         // Who gets the keys is up to the interface, wherever Android put its focus after a click.
         val to = page ?: ui
-        return if (to.isFocused) super.dispatchKeyEvent(e) else to.dispatchKeyEvent(e)
+        return {
+            when {
+                !to.isAttachedToWindow || (to === ui && it.repeatCount > 0 && !goesOn(it)) -> true
+                to.isFocused -> super.dispatchKeyEvent(it)
+                else -> to.dispatchKeyEvent(it)
+            }
+        }
     }
+
+    /** Held a moment too long, OK mustn't count twice. (A WebView doesn't tell its page which presses are repeats.) */
+    private fun goesOn(e: KeyEvent) = e.keyCode in REPEATS || (keyboard.inTextBox && (e.isPrintingKey || e.keyCode in ERASE))
 
     override fun onPictureInPictureModeChanged(on: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(on, config)
@@ -245,5 +273,10 @@ class MainActivity : Activity() {
 
         /** Without this a <video> with nothing in it shows a grey play button. */
         override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    }
+
+    private companion object {
+        val REPEATS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN)
+        val ERASE = setOf(KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL, KeyEvent.KEYCODE_SPACE)
     }
 }

@@ -100,8 +100,8 @@ export function openMenu(app, opts) {
       switch (e.key) {
         case 'ArrowUp': move(-1); break;
         case 'ArrowDown': move(1); break;
-        case 'PageUp': move(-8); break;
-        case 'PageDown': move(8); break;
+        case 'PageUp': case 'ChannelUp': move(-8); break;
+        case 'PageDown': case 'ChannelDown': move(8); break;
         case 'Enter': choose(); break;
         case 'Escape': case 'Backspace': case 'GoBack': case 'ArrowLeft': close(); break;
         default:

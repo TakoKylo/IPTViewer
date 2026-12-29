@@ -116,12 +116,12 @@ export function togetherView(app) {
       if (busy) return;
       busy = true;
       saveName();
-      startBtn.disabled = true;
+      startBtn.classList.add('busy');
       try {
         await w.start();
       } catch (err) {
         app.toast(err.message || 'The room could not be started.', { error: true });
-        startBtn.disabled = false;
+        startBtn.classList.remove('busy');
       }
       busy = false;
     }
@@ -355,7 +355,11 @@ export function togetherView(app) {
       app.layoutStage();
       if (hadFocus || !app.railOpen) requestAnimationFrame(focusDefault);
     }
-    if (mode === 'room') updateRoom();
+    if (mode === 'room') {
+      const on = document.activeElement;
+      updateRoom();
+      if (root.contains(on) && !focusables().includes(on)) focusDefault();
+    }
   }
 
   return {
@@ -393,14 +397,14 @@ export function togetherView(app) {
       const k = e.key;
       const a = document.activeElement;
       if (isTextInput(a)) {
-        if (k === 'Escape' || k === 'GoBack') {
+        if (k === 'Escape') {
           a.blur();
           if (a === ui.chatInput) a.value = '';
           (mode === 'room' ? ui.first() : ui.startBtn)?.focus();
           return true;
         }
-        if (k === 'ArrowUp' || k === 'ArrowDown') return nav(k);
-        return false; // typing: letters, Backspace and ← → stay in the box
+        // (← and → only come here when the text cursor can't go further.)
+        return k.startsWith('Arrow') ? nav(k) : false;
       }
       switch (k) {
         case 'ArrowUp': case 'ArrowDown': case 'ArrowLeft': case 'ArrowRight': return nav(k);

@@ -4,11 +4,11 @@ export const KEYS = [
     ['↑ ↓ ← →', 'Move around'],
     ['OK', 'Play channel · press again for full screen'],
     ['Hold OK / Info', 'Channel options (favorite, catch-up, start over…)'],
-    ['← / Back', 'Back · open the menu'],
-    ['Hold Back', 'Open the menu from anywhere'],
-    ['Back in the menu', 'Leave the app'],
+    ['← / Back', 'Back · open the side menu'],
+    ['Hold Back / Menu', 'Side menu, from anywhere'],
+    ['Back in the side menu', 'Close it · leave the app, if it was Back that opened it'],
     ['↑ on the first channel', 'Search channels and programmes'],
-    ['↑ on the first row', 'Change group in the TV Guide'],
+    ['↑ in the TV Guide', 'On the first channel: change group with ← →'],
     ['0 – 9', 'Jump to a channel number'],
   ]],
   ['Full screen', [
@@ -21,7 +21,6 @@ export const KEYS = [
   ]],
   ['Catch-up', [
     ['← →', 'Back / forward 1 minute'],
-    ['CH + −', 'Forward / back 10 minutes'],
     ['OK', 'Pause / resume'],
     ['Hold OK', 'Back to live TV and more'],
   ]],
@@ -34,7 +33,7 @@ export const KEYS = [
     ['↑ ↓ ← →', 'Move around'],
     ['OK', 'Pick'],
     ['Back', 'Back (on YouTube\'s home screen: leave)'],
-    ['Hold Back', 'Side menu'],
+    ['Hold Back', 'Side menu (also ← in YouTube\'s own menu)'],
   ]],
   ['Web', [
     ['↑ ↓ ← →', 'Move the pointer (scrolls at the edges)'],

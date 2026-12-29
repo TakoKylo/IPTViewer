@@ -471,8 +471,8 @@ export function createActions(app) {
         switch (e.key) {
           case 'ArrowUp': move(-1); break;
           case 'ArrowDown': move(1); break;
-          case 'PageUp': move(-10); break;
-          case 'PageDown': move(10); break;
+          case 'PageUp': case 'ChannelUp': move(-10); break;
+          case 'PageDown': case 'ChannelDown': move(10); break;
           case 'Enter':
             if (moving) moving = false;
             else toggle();

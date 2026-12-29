@@ -230,6 +230,7 @@ class Pages(
 
         private var fresh = false // a new page, not a step within one
         private var status = 200
+        private var failed = "" // the address that could not be opened; Android puts a page of its own there
         private var tapped = 0L
 
         init {
@@ -245,6 +246,7 @@ class Pages(
             adfree = if (youtube) rules.optBoolean("youtube", true) else blocking
             allowed = rules.optJSONArray("allow")?.let { a -> (0 until a.length()).map(a::getString).toSet() } ?: emptySet()
             if (blocking) blocker.start()
+            failed = ""
             if (!PROFILES && "private" in partition) return fail(url, "private pages need a newer Android System WebView. Update it in Google Play")
             val view = web ?: create().also { web = it }
             say("start")
@@ -258,6 +260,7 @@ class Pages(
             scripts.forEach { it.remove() }
             val list = arrayListOf(asset("page-size.js").replace("ZOOMS", zooms.toString()).replace("WIDTH", if (youtube) "1920" else "1280") to setOf("*"))
             if (adfree) list += asset(if (youtube) "youtube-tv.js" else "youtube-web.js") to setOf("https://*.youtube.com")
+            if (youtube) list += asset("youtube-menu.js") to setOf("https://*.youtube.com")
             scripts = list.map { (code, sites) -> WebViewCompat.addDocumentStartJavaScript(view, code, sites) }
         }
 
@@ -486,8 +489,10 @@ class Pages(
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                if (!fresh) return say("history", where())
+                val arrived = fresh && url != failed
                 fresh = false
+                failed = ""
+                if (!arrived) return say("history", where())
                 say("commit", where().put("code", status))
                 tidy(view, byName = false)
             }
@@ -529,6 +534,7 @@ class Pages(
 
         private fun fail(url: String, text: String) {
             if (address.isEmpty()) address = url
+            failed = url
             say("fail", JSONObject().put("url", url).put("code", -1).put("text", text))
         }
 
@@ -537,7 +543,12 @@ class Pages(
             override fun onCloseWindow(window: WebView) = say("close")
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
             override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-            override fun onConsoleMessage(m: ConsoleMessage) = true
+
+            /** (Pages can't write to the app's log. Only the YouTube section's script calls the app this way, see tv/web/assets.mjs.) */
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (youtube && m.message() in CALLS) say(m.message().substringAfter(' '))
+                return true
+            }
 
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
                 leaveFullscreen()
@@ -569,6 +580,9 @@ class Pages(
 
         /** Ad servers the YouTube section never needs (YT_AD_URL in src/web-main.js). */
         val YOUTUBE_ADS = Regex("^https?://(?:[^/]+\\.)?(?:doubleclick\\.net|googlesyndication\\.com|googleadservices\\.com)/|^https?://(?:www\\.|m\\.)?youtube\\.com/(?:pagead/|api/stats/ads|get_midroll_)")
+
+        /** ← had nowhere to go in YouTube, and its "Exit". */
+        val CALLS = setOf("IPTViewer: left", "IPTViewer: close")
 
         const val PAUSE = "document.querySelectorAll('video, audio').forEach((m) => { try { m.pause(); } catch {} })"
         const val ICONS = "[...document.querySelectorAll('link[rel~=\"icon\" i]')].map((l) => l.href).concat(location.origin + '/favicon.ico')"

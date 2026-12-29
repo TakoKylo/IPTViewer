@@ -1,6 +1,6 @@
 // The TV around the interface: where the picture shows behind the page, the remote's buttons, the on-screen
 // keyboard, and leaving the app and coming back.
-import { app } from './main.js';
+import { app, movesTextCursor } from './main.js';
 import { $, isTextInput } from './util.js';
 import { installWebviews, focusedPage } from './webview.js';
 import { showLicences } from './licences.js';
@@ -79,26 +79,16 @@ function back() {
   if (page && app.viewId === 'youtube') page.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); // YouTube's own Back
   else if (page) app.view.onNative({ key: 'Escape' }); // done typing on a website
   else if (body.classList.contains('web-fs')) native.send('page:unfull');
-  else if (app.layers.length || isTextInput(document.activeElement)) press('Escape');
-  else if (app.railOpen) native.send('leave');
+  else if (app.railOpen && app.railByBack) native.send('leave'); // (opened with ← or ☰, Back only closes it)
   else press('GoBack');
 }
 
 const t = app.tv;
-/** The lists: a screenful up or down. In full screen: the next or previous channel. */
-const channelKey = (key, page) => () => press(app.layers.length ? key : page);
 const BUTTONS = {
   GoBack: back,
-  SideMenu: () => {
-    while (app.layers.length) app.popLayer(app.layers.at(-1));
-    native.send('page:unfull');
-    document.activeElement?.blur?.();
-    app.focusRail();
-  },
-  Menu: () => (focusedPage() ? BUTTONS.SideMenu() : press('EnterLong')), // the same as holding OK: options
+  Menu: () => app.sideMenu(), // ☰
+  SideMenu: () => !app.railOpen && app.sideMenu(), // Back, held
   Info: () => press(app.viewId === 'live' && !app.layers.length ? 'EnterLong' : 'Info'),
-  ChannelUp: channelKey('ChannelUp', 'PageUp'),
-  ChannelDown: channelKey('ChannelDown', 'PageDown'),
   LastChannel: () => t.lastChannel(),
   MediaPlayPause: () => t.togglePause(),
   MediaPlay: () => app.player.paused && t.togglePause(),
@@ -128,12 +118,28 @@ const BUTTONS = {
 native.on('key', ({ key, repeat }) => {
   const run = BUTTONS[key];
   if (!run) press(key, repeat);
-  else if (!repeat || key.startsWith('Channel')) run();
+  else if (!repeat) run();
 });
 
-// Arrow keys nobody used would make the WebView look for something to put the focus on.
+// The WebView doesn't say which presses are repeats of an arrow that is held. (Of other buttons it doesn't get any, see
+// MainActivity.)
+const down = new Set();
+window.addEventListener('keydown', (e) => {
+  if (!e.isTrusted || !/^(Arrow|Page)/.test(e.key)) return;
+  if (down.has(e.key)) Object.defineProperty(e, 'repeat', { value: true });
+  down.add(e.key);
+}, true);
+window.addEventListener('keyup', (e) => down.delete(e.key), true);
+window.addEventListener('blur', () => down.clear());
+
+// On a TV the WebView has its own idea of what arrow keys are for: it gives the focus to whatever is next in that
+// direction and can be clicked, as if a mouse was there. Only this interface moves the highlight, so the WebView
+// doesn't get to see them. (It once opened the side menu that way, which then stayed open over the page.)
 document.addEventListener('keydown', (e) => {
-  if (e.key.startsWith('Arrow') && !(isTextInput(document.activeElement) && /Left|Right/.test(e.key))) e.preventDefault();
+  if (e.key.startsWith('Arrow') && !movesTextCursor(e)) e.preventDefault();
+});
+document.addEventListener('focusin', (e) => {
+  if (!e.target.matches('button, input, select, textarea, a[href], [tabindex]')) e.target.blur();
 });
 
 // ---------------------------------------------------------------- the on-screen keyboard

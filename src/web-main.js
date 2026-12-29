@@ -202,6 +202,10 @@ function sendToApp(channel, data) {
   if (w && !w.isDestroyed()) w.webContents.send(channel, data);
 }
 
+const MENU_KEYS = new Set(['ContextMenu', 'BrowserHome', 'F10']);
+/** Buttons of a remote that Windows doesn't hand on as keys. */
+const COMMANDS = { 'media-channel-up': 'ChannelUp', 'media-channel-down': 'ChannelDown', 'media-fast-forward': 'MediaFastForward', 'media-rewind': 'MediaRewind' };
+
 function setupGuest(wc) {
   wc.setWindowOpenHandler(({ url }) => {
     // Links that open a new tab or window open in the same view instead.
@@ -225,18 +229,32 @@ function setupGuest(wc) {
   wc.on('leave-html-full-screen', () => { pageFullScreen = false; });
 
   const tv = tvSessions.has(wc.session);
+  const down = new Map(); // keys that were pressed on this page, and when they were last heard of
   wc.on('before-input-event', (event, input) => {
+    // A press belongs to where it began: holding OK on "YouTube" in the side menu mustn't go on to pick a video here.
+    // (If the page lost the keyboard in between, it never heard that a key went up again: old ones don't count.)
+    const button = input.code || input.key;
+    const known = down.has(button) && (input.type === 'keyUp' || Date.now() - down.get(button) < 1500);
+    if ((input.type === 'keyUp' || input.isAutoRepeat) && !known) {
+      event.preventDefault();
+      return;
+    }
+    if (input.type === 'keyUp') down.delete(button);
+    else down.set(button, Date.now());
     if (input.type !== 'keyDown') return;
     const key = input.key;
     const lower = key.toLowerCase();
     const w = getWin();
+    // The menu / home keys and F10 open the app's side menu.
+    if (MENU_KEYS.has(key)) {
+      event.preventDefault();
+      if (!input.isAutoRepeat) sendToApp('web:key', { key: 'menu' });
+      return;
+    }
     if (tv) {
       // YouTube's TV app takes the remote's keys itself (Esc and Backspace are its Back).
-      // The menu / home keys and F10 open the app's side menu; Ctrl+Shift+N is still private mode.
-      if (key === 'ContextMenu' || key === 'BrowserHome' || key === 'F10') {
-        event.preventDefault();
-        sendToApp('web:key', { key: 'menu' });
-      } else if (key === 'BrowserBack') {
+      // Ctrl+Shift+N is still private mode.
+      if (key === 'BrowserBack') {
         event.preventDefault();
         wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
         wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
@@ -334,9 +352,10 @@ export function attachToWindow(win) {
     }
     setupGuest(wc);
   });
-  // Mouse back / forward buttons over the browser.
+  // Mouse back / forward buttons, and some of a remote's.
   win.on('app-command', (_e, cmd) => {
     if (cmd === 'browser-backward' || cmd === 'browser-forward') sendToApp('web:key', { key: cmd });
+    else if (COMMANDS[cmd]) sendToApp('web:key', { press: COMMANDS[cmd] });
   });
 }
 
@@ -407,6 +426,10 @@ export function setupWeb({ window: winGetter, port, logError }) {
   const tvSes = setupWebSession(TV_PARTITION, { tv: true });
   const tvPrivateSes = setupWebSession(TV_PRIVATE_PARTITION, { tv: true });
   setupCosmeticFilters();
+  // ← had nowhere to go in YouTube.
+  ipcMain.on('yt:left', (event) => {
+    if (tvSessions.has(event.sender.session)) sendToApp('web:key', { key: 'left' });
+  });
   // The YouTube preload asks, as the page starts, whether to remove the ads.
   ipcMain.on('yt:adfree', (event) => {
     event.returnValue = tvSessions.has(event.sender.session) && webSettings().youtube;

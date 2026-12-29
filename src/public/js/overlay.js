@@ -146,11 +146,11 @@ export function openChannelOverlay(app, { groups: startInGroups = false } = {}) 
         switch (k) {
           case 'ArrowUp': gGrid.move(0, -1); preview(); return true;
           case 'ArrowDown': gGrid.move(0, 1); preview(); return true;
-          case 'PageUp': gGrid.page(-1); preview(); return true;
-          case 'PageDown': gGrid.page(1); preview(); return true;
+          case 'PageUp': case 'ChannelUp': gGrid.page(-1); preview(); return true;
+          case 'PageDown': case 'ChannelDown': gGrid.page(1); preview(); return true;
           case 'Enter': case 'ArrowRight':
             if (groups[gGrid.cursor]?.id !== gid) showGroup(groups[gGrid.cursor].id);
-            setZone('channels');
+            if (list.length) setZone('channels'); // else there is nothing to go to
             return true;
           case 'ArrowLeft': case 'Escape': case 'Backspace': case 'GoBack': close(); return true;
           default: return true;

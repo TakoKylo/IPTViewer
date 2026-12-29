@@ -72,7 +72,8 @@ node --test tv/test/*.test.mjs            # test the stand-ins against Node itse
 
 The test version has another signature, so remove the released app from the TV first.
 Chrome on the PC can look into it: open `chrome://inspect`.
-For an emulator, use one of the system images with `google-tv` in their name.
+
+[test/remote](../test/remote/README.md) tests the remote's buttons on an emulated Google TV, and says how to set one up.
 
 ## The sound decoder
 

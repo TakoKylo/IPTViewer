@@ -3,6 +3,29 @@
 Each section is the release note for that version on the Releases page, and what the app shows
 under "What's new" when it finds the update.
 
+## 1.5.5
+
+### New
+- **Several playlists together.** A new playlist can join the one you use instead of replacing it. Its channels get groups of their own
+  in Live TV and the TV Guide, and Settings → Playlists shows or hides each one.
+- **The side menu opens from anywhere**: with ☰ on a remote, or the Menu key or F10. The same button closes it.
+  ← in YouTube's own menu opens it too.
+
+### Fixed: the remote and the side menu, on the PC and the TV
+- On the TV, ← in a text box left the side menu half open over the page, with the remote still in the text box.
+- On the PC, a remote's Back, ☰ and Home buttons did little or nothing.
+- Back closes the side menu again. On the TV it only leaves the app if it was Back that opened the menu.
+- OK held a little too long pressed the next thing as well, such as **Remove** right after choosing a playlist's bin.
+- On slow TVs, a held arrow kept running for seconds after you let go. The TV Guide moves much faster too.
+- ← → ↑ ↓ and Back work in every text box, and the highlight no longer gets lost in Settings and Watch together.
+- When a website or YouTube doesn't load, OK presses **Try again**. The TV didn't even show that button.
+- ← and Back open the side menu while YouTube is still loading. On the TV, YouTube's own **Exit** works too.
+- On the PC, OK tries a channel again when it doesn't work, as on the TV.
+
+### Changed
+- On the TV, ☰ opened a channel's options before. Hold OK for those.
+- On the PC, Esc in the channel list and the TV Guide opens the side menu, like Back on a remote. To go back to full screen, press OK on the channel.
+
 ## 1.5.4
 
 ### New

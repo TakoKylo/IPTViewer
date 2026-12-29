@@ -131,6 +131,12 @@ export class VGrid {
     this.render(true);
   }
 
+  /** Redraw one entry, if it is in view. */
+  refreshItem(i) {
+    const n = this.nodes.get(i);
+    if (n) this.o.render(i, n);
+  }
+
   setCount(n, { cursor = 0, center = false, empty = '' } = {}) {
     this.count = n;
     this._size();
@@ -150,7 +156,7 @@ export class VGrid {
     this.nodes.get(prev)?.classList.remove('cursor');
     this.scrollTo(i, center);
     this.nodes.get(i)?.classList.add('cursor');
-    if (!silent && prev !== i) this.o.onCursor?.(i);
+    if (!silent && prev !== i) this.o.onCursor?.(i, prev);
   }
 
   scrollTo(i, center = false) {
